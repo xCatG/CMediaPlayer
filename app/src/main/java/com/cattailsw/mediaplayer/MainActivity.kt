@@ -25,6 +25,7 @@ import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
     private val display: MainViewModel by viewModels()
+    private val smb: SmbBrowser by viewModels()
     private val library: NetworkLibrary by viewModels()
     private val playback: ExoHolderVM by viewModels()
     private var title by mutableStateOf<String?>(null)
@@ -37,7 +38,7 @@ class MainActivity : ComponentActivity() {
         )
         if (playback.media == null) {
             val uri = savedInstanceState?.getString("uri")?.toUri()
-            if (uri != null) {
+            if (uri != null && uri.scheme != "cmedia") {
                 open(uri, savedInstanceState.getBoolean("external"), savedInstanceState.getBoolean("demo"),
                     savedInstanceState.getLong("position"), savedInstanceState.getBoolean("play"))
             } else if (savedInstanceState == null) {
@@ -57,7 +58,8 @@ class MainActivity : ComponentActivity() {
                     onDispose { window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
                 }
                 MainNavigation(
-                    library = library,
+                    library = library, smb = smb,
+                    onSmb = { item -> title = null; playback.open(item, display.picture) },
                     onStream = { url, name -> open(url.toUri(), streamName = name) },
                     playback = playback, picture = display.picture, name = title,
                     onChange = { display.change(it); playback.applyPicture(it) },
@@ -108,7 +110,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
-        playback.media?.let {
+        playback.media?.takeIf { it.source == null }?.let {
             outState.putString("uri", it.uri.toString())
             outState.putBoolean("external", it.external)
             outState.putBoolean("demo", it.demo)

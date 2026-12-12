@@ -60,7 +60,7 @@ internal fun TvFocus(requester: FocusRequester, onFocused: () -> Unit = {}) {
 
 @Composable
 internal fun TvHome(picture: Picture, demo: () -> Unit, preview: () -> Unit,
-                    servers: () -> Unit, url: () -> Unit) {
+                    servers: () -> Unit, url: () -> Unit, share: () -> Unit) {
     val first = remember { FocusRequester() }
     Box(Modifier.fillMaxSize().padding(horizontal = 52.dp, vertical = 28.dp),
         contentAlignment = Alignment.Center) {
@@ -79,6 +79,7 @@ internal fun TvHome(picture: Picture, demo: () -> Unit, preview: () -> Unit,
                     Modifier.focusRequester(first))
                 TvRow("Open URL", "Play an HTTP, HTTPS or HLS stream", Glyph.Play, url)
                 TvRow("Picture mode", picture.mode.title, Glyph.Adjust, preview)
+                TvRow("SMB share", "Open a shared folder on a NAS or PC", Glyph.Folder, share)
             }
         }
     }
@@ -86,7 +87,7 @@ internal fun TvHome(picture: Picture, demo: () -> Unit, preview: () -> Unit,
 }
 
 @Composable
-private fun TvRow(title: String, detail: String, icon: Glyph, action: () -> Unit,
+internal fun TvRow(title: String, detail: String, icon: Glyph, action: () -> Unit,
                   modifier: Modifier = Modifier) {
     Row(modifier.fillMaxWidth().focusRing().clip(MaterialTheme.shapes.medium)
         .background(Panel).clickable(role = Role.Button, onClick = action)
@@ -101,12 +102,14 @@ private fun TvRow(title: String, detail: String, icon: Glyph, action: () -> Unit
 }
 
 @Composable
-fun LibraryNavigation(library: NetworkLibrary, play: (String, String) -> Unit,
-                      home: @Composable (() -> Unit, () -> Unit) -> Unit) {
+internal fun LibraryNavigation(library: NetworkLibrary, play: (String, String) -> Unit,
+                      smb: SmbBrowser, playSmb: (Playback) -> Unit,
+                      home: @Composable (() -> Unit, () -> Unit, () -> Unit) -> Unit) {
     val context = LocalContext.current
     var dialog by remember { mutableStateOf<String?>(null) }
     fun perform(action: NetworkAction) {
         when (action) {
+            NetworkAction.OpenSmb -> smb.start()
             is NetworkAction.Browse -> library.search(action.description)
             is NetworkAction.Play -> play(action.url, action.title)
         }
@@ -125,8 +128,10 @@ fun LibraryNavigation(library: NetworkLibrary, play: (String, String) -> Unit,
     }
     val page = library.page
     val search = { network(NetworkAction.Browse()) }
-    if (page == null) {
-        home(search, { dialog = "stream" })
+    if (smb.active) {
+        SmbScreen(smb, playSmb)
+    } else if (page == null) {
+        home(search, { dialog = "stream" }, { network(NetworkAction.OpenSmb) })
     } else {
         BackHandler { library.back() }
         DirectoryScreen(page, library, search, { dialog = "server" }) { url, title ->

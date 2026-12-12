@@ -22,6 +22,7 @@ data class Directory(
 )
 
 internal sealed interface NetworkAction {
+    data object OpenSmb : NetworkAction
     data class Browse(val description: String? = null) : NetworkAction
     data class Play(val url: String, val title: String) : NetworkAction
 }

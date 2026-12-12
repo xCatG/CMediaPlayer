@@ -15,6 +15,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.Size
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
@@ -24,7 +25,8 @@ import androidx.media3.exoplayer.mediacodec.MediaCodecDecoderException
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 
-data class Playback(val uri: Uri, val title: String, val external: Boolean, val demo: Boolean)
+data class Playback(val uri: Uri, val title: String, val external: Boolean, val demo: Boolean,
+                    val source: DataSource.Factory? = null)
 
 @OptIn(UnstableApi::class)
 class ExoHolderVM(app: Application) : AndroidViewModel(app) {
@@ -104,7 +106,7 @@ class ExoHolderVM(app: Application) : AndroidViewModel(app) {
         val next = ExoPlayer.Builder(app, renderers)
             .setSeekBackIncrementMs(10_000)
             .setSeekForwardIncrementMs(10_000)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSource))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(item.source ?: dataSource))
             .setAudioAttributes(AudioAttributes.DEFAULT, true)
             .setHandleAudioBecomingNoisy(true)
             .build()

@@ -1,18 +1,28 @@
 # CMediaPlayer
 
-A local-first Android audio and video player with an optional CRT display simulator. Browse a DLNA server on Google TV, Android TV, phones and tablets. Open local media through the mobile document picker or choose CMediaPlayer from another app. No account, ads, analytics or library scan.
+A local-first Android audio and video player with an optional CRT display simulator. Browse a DLNA server or SMB share on Google TV, Android TV, phones and tablets. Open local media through the mobile document picker or choose CMediaPlayer from another app. No player account, ads, analytics or automatic library scan.
 
 ![Night train demo](app/src/main/res/drawable-nodpi/night_train.webp)
 
 ## Try it
 
 1. Tap **Picture mode** on the home screen to compare presets on the bundled, silent 12-second *Night train* loop. Tap the cover for normal demo playback.
-2. On phones or tablets, choose **Open media** to play your own file. On TV, choose **Media servers** or **Open URL**. Tap the player to reveal transport controls, subtitles and **Picture**. The preview stays visible above the settings on narrow screens and beside them on wider landscape screens.
+2. On phones or tablets, choose **Open media** to play your own file. On TV, choose **Media servers**, **SMB share** or **Open URL**. Tap the player to reveal transport controls, subtitles and **Picture**. The preview stays visible above the settings on narrow screens and beside them on wider landscape screens.
 3. Leave **Source** selected to honor the video's aspect ratio. **4:3** and **16:9** stretch the picture to the chosen shape, which can correct incorrectly tagged material. **Done** or Back closes the panel. Back again stops playback and returns to the home screen or the calling app.
 
 The app saves picture preferences and keeps a small HTTP cache. It does not build a playback history. The picker grants access to the selected document. Android may reject raw file paths from another app. Send an ACTION_VIEW intent with a media MIME type, a content URI and a temporary read grant. Existing HTTP and HTTPS playback remains available, including HLS. Prefer HTTPS where available. The app retains HTTP support for local media servers.
 
 ## TV and network playback
+
+### SMB shared folders
+
+Choose **SMB share** on any device. Enter a server and share name such as `smb://nas/video`, `nas/video/Recordings` or `\\nas\video`. Use the private IP if the server name does not resolve. Use the name of the exported share, which can differ from a DLNA category or a disk path. Enter your NAS or PC username and password in the separate fields. Domain users can enter `DOMAIN\user`. Choose **Connect as guest** only for a share configured for guest access.
+
+The browser lists folders and supported audio and video extensions directly over SMB 2 or 3. It needs no DLNA index. Select a file to stream it through the usual player, including seeking and CRT effects. Back returns to the selection. **Disconnect** or Back from the root clears the session. Reconnect after switching networks or restarting the app.
+
+Use a trusted LAN and an account limited to read access. The client requests reads only. It requires a private IPv4 or unique-local IPv6 address and protected sign-in for named users. It does not require transport encryption. No SMB1, share discovery, saved credentials, automatic fallback to guest, DFS referrals or playlist loading over SMB. The browser skips reparse points and limits a directory to 20,000 visible entries. Enter a more specific path for larger collections.
+
+### DLNA media servers
 
 On Google TV or Android TV, launch **CMediaPlayer** and press OK on **Media servers**. On a phone or tablet, the same button sits under **Open media**. The app searches for DLNA servers only when you ask. On Android 17, allow nearby-device access when prompted. Denying it leaves local files and the demo usable.
 
@@ -22,7 +32,7 @@ On Google TV or Android TV, launch **CMediaPlayer** and press OK on **Media serv
 
 **Empty folders**. If the server reports zero entries, check which folders the server indexes for video and which ones it shares with DLNA clients. On Synology, open **Control Panel → Indexing Service → Media Indexing → Indexed Folder**. When indexing is complete choose **Refresh** in the player. A folder with only unsupported media instead shows “No playable media on this page.” Choose **Load more** if the server offers another page.
 
-Discovery uses an IPv4 SSDP MediaServer search, followed by UPnP ContentDirectory browsing. Discovery checks the private IPv4 sender. The control and advertised media URLs must match the description host. Playback redirects and playlist resources can use other hosts. Different ports are supported. It filters images and unsupported resource types. Servers requiring sign-in, hostname aliases, SMB, casting and transcoding are outside this version. The server and the Android decoder determine which formats and seeks work. Avoid sharing sensitive folders over DLNA or exposing the service to the internet.
+Discovery uses an IPv4 SSDP MediaServer search, followed by UPnP ContentDirectory browsing. Discovery checks the private IPv4 sender. The control and advertised media URLs must match the description host. Playback redirects and playlist resources can use other hosts. Different ports are supported. It filters images and unsupported resource types. DLNA servers requiring sign-in, hostname aliases, casting and transcoding are outside this version. The server and the Android decoder determine which formats and seeks work. Avoid sharing sensitive folders over DLNA or exposing the service to the internet.
 
 ## Playback controls
 
@@ -94,6 +104,14 @@ Install the Google TV API 36 x86_64 image in the SDK. The TV starter uses a priv
 The capture script restarts the debug app on the named test emulator. It exports the home screen and the built-in picture demo as 24-bit PNGs. For tablet screenshots, select the tablet display mode and use `-Form tablet` in the mobile command. The form parameter labels the images and leaves the display mode alone.
 
 The test script verifies the emulator name and serial. It grants local network permission on API 37+ test emulators. Its media server runs on loopback. Tests check device XML, SOAP, folder traversal, direct URLs, playback, controls, lifecycle and all eight CRT effects. The TV branch sends remote keys. Mobile branches dispatch multi-touch events. No real media server is needed. Check discovery on actual hardware separately.
+
+For the separate SMB integration suite, use PowerShell 7.6 on Windows with a named, disposable Android Studio AVD. Extract [SMBLibrary 1.5.8.1](https://www.nuget.org/packages/SMBLibrary/1.5.8.1) outside the repo. Pass the extracted `lib/netstandard2.0/SMBLibrary.dll` path as shown. This test dependency is checked by SHA-256 and stays outside the app. Run one emulator at a time. The fixture defaults to SMB2. Add the optional `-Smb3` flag to enable SMB3 and check that the negotiated dialect is SMB3.
+
+```powershell
+pwsh -NoProfile -File .\tools\smb-test\Run.ps1 -Serial emulator-5586 -AvdName CMedia_TV -SmbLibrary <path-to-SMBLibrary.dll>
+```
+
+The script serves the bundled demo from memory on host loopback port 24455 with a fresh test password. Tests reach it via the emulator alias 10.0.2.2. They check rejected login, byte ranges, a long idle period, playback, seeking and Back. The server stops on exit. The extra test sources are included only with the test script’s Gradle init file. Rebuild the ordinary test APK before running the general suite.
 
 The bundle at `app/build/outputs/bundle/release/app-release.aab` is unsigned. Draft store graphics are in `build/play-preview`. Use `-Launcher` only to regenerate the checked-in banner densities. See [the internal test plan](PLAY-TEST.md) before any signing or upload.
 

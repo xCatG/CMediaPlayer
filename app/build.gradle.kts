@@ -20,6 +20,13 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+    buildTypes {
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+        }
+    }
     buildFeatures { compose = true }
     packaging.resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
 }
@@ -38,6 +45,7 @@ dependencies {
     implementation(libs.media3.effect)
     implementation(libs.media3.datasource)
     implementation(libs.okhttp)
+    implementation(libs.smbj)
 
     testImplementation(libs.junit4)
     androidTestImplementation(libs.androidx.test.ext)

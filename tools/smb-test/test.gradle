@@ -1,0 +1,7 @@
+gradle.beforeProject { p ->
+    if (p.path == ':app') {
+        p.pluginManager.withPlugin('com.android.application') {
+            p.android.sourceSets.getByName('androidTest').kotlin.srcDir(p.rootProject.file('tools/smb-test/src'))
+        }
+    }
+}
