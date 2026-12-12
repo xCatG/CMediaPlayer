@@ -12,6 +12,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
@@ -28,16 +30,18 @@ import kotlin.math.roundToInt
 @Composable
 fun PicturePanel(picture: Picture, change: (Picture) -> Unit, directOnly: Boolean, hdrOutput: Boolean,
                  onDone: () -> Unit, modifier: Modifier) {
+    val done = remember { FocusRequester() }
+    if (isTelevision()) TvFocus(done)
     Column(modifier.background(Ink).padding(horizontal = 16.dp)) {
         Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Picture", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-            TextButton(onDone) { Text("Done") }
+            TextButton(onDone, Modifier.focusRequester(done).focusRing()) { Text("Done") }
         }
         Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 12.dp)) {
             if (!hdrOutput) Row(Modifier.fillMaxWidth().selectableGroup().clip(MaterialTheme.shapes.small).background(Panel)) {
                 FrameShape.entries.forEach { shape ->
                     val selected = shape == picture.shape
-                    Box(Modifier.weight(1f).heightIn(min = 48.dp).padding(3.dp).clip(MaterialTheme.shapes.small)
+                    Box(Modifier.weight(1f).heightIn(min = 48.dp).padding(3.dp).focusRing().padding(3.dp).clip(MaterialTheme.shapes.small)
                         .background(if (selected) Mint else Color.Transparent)
                         .selectable(selected, role = Role.RadioButton) { change(picture.copy(shape = shape)) },
                         contentAlignment = Alignment.Center) {
@@ -65,7 +69,7 @@ fun PicturePanel(picture: Picture, change: (Picture) -> Unit, directOnly: Boolea
                 Column(Modifier.selectableGroup()) {
                     CrtMode.entries.forEach { mode ->
                         val selected = mode == picture.mode
-                        Row(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small)
+                        Row(Modifier.fillMaxWidth().focusRing().clip(MaterialTheme.shapes.small)
                             .background(if (selected) Mint.copy(alpha = .12f) else Color.Transparent)
                             .selectable(selected, role = Role.RadioButton) { change(picture.copy(mode = mode)) }
                             .padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -93,7 +97,7 @@ private fun Adjustment(label: String, value: Int, falloff: Boolean = false, comm
             color = Mint, style = MaterialTheme.typography.labelMedium)
     }
     Slider(state = state, onValueChange = { state.value = it },
-        modifier = Modifier.semantics { contentDescription = label },
+        modifier = Modifier.focusRing().semantics { contentDescription = label },
         onValueChangeFinished = { commit(state.value.roundToInt()) })
 }
 

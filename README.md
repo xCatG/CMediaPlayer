@@ -1,16 +1,39 @@
 # CMediaPlayer
 
-A local-first Android audio and video player with an optional CRT display simulator. Open media through the system document picker or choose CMediaPlayer from another app. No account, ads, analytics or library scan.
+A local-first Android audio and video player with an optional CRT display simulator. Browse a DLNA server on Google TV, Android TV, phones and tablets. Open local media through the mobile document picker or choose CMediaPlayer from another app. No account, ads, analytics or library scan.
 
 ![Night train demo](app/src/main/res/drawable-nodpi/night_train.webp)
 
 ## Try it
 
 1. Tap **Picture mode** on the home screen to compare presets on the bundled, silent 12-second *Night train* loop. Tap the cover for normal demo playback.
-2. Choose **Open media** to play your own file. Tap the player to reveal transport controls, subtitles and **Picture**. The preview stays visible above the settings on narrow screens and beside them on wider landscape screens.
+2. On phones or tablets, choose **Open media** to play your own file. On TV, choose **Media servers** or **Open URL**. Tap the player to reveal transport controls, subtitles and **Picture**. The preview stays visible above the settings on narrow screens and beside them on wider landscape screens.
 3. Leave **Source** selected to honor the video's aspect ratio. **4:3** and **16:9** stretch the picture to the chosen shape, which can correct incorrectly tagged material. **Done** or Back closes the panel. Back again stops playback and returns to the home screen or the calling app.
 
 The app saves picture preferences and keeps a small HTTP cache. It does not build a playback history. The picker grants access to the selected document. Android may reject raw file paths from another app. Send an ACTION_VIEW intent with a media MIME type, a content URI and a temporary read grant. Existing HTTP and HTTPS playback remains available, including HLS. Prefer HTTPS where available. The app retains HTTP support for local media servers.
+
+## TV and network playback
+
+On Google TV or Android TV, launch **CMediaPlayer** and press OK on **Media servers**. On a phone or tablet, the same button sits under **Open media**. The app searches for DLNA servers only when you ask. On Android 17, allow nearby-device access when prompted. Denying it leaves local files and the demo usable.
+
+1. On a Synology NAS, run **Media Server** and make sure the recordings folder is indexed for video. See [Synology’s Media Server guide](https://kb.synology.com/index.php/en-global/DSM/help/MediaServer/application_mediaserver_general). On a PC, use a DLNA media server with the recording included in its library. A shared Windows folder by itself uses a different protocol.
+2. Connect the player and server to the same trusted network. Pick the server, open folders and select a video. **Load more** asks for the next page. Back returns to the same folder and selection. The TV streams the media without needing a file transfer.
+3. If the server is missing, check indexing, server access rules and guest network isolation, then choose **Search again**. **Add server** accepts the full UPnP device description XML URL with the server’s private IPv4 address. The NAS management page and a Windows share path won’t work here. Use **Open URL** for a direct HTTP, HTTPS or HLS media link instead.
+
+Discovery uses an IPv4 SSDP MediaServer search, followed by UPnP ContentDirectory browsing. Discovery checks the private IPv4 sender. The control and advertised media URLs must match the description host. Playback redirects and playlist resources can use other hosts. Different ports are supported. It filters images and unsupported resource types. Servers requiring sign-in, hostname aliases, SMB, casting and transcoding are outside this version. The server and the Android decoder determine which formats and seeks work. Avoid sharing sensitive folders over DLNA or exposing the service to the internet.
+
+## Playback controls
+
+| Action | TV remote | Touch |
+| --- | --- | --- |
+| Play or pause | OK with controls hidden, or the media keys | Tap the video, then Play or Pause |
+| Skip 10 seconds | Left or Right with controls hidden | Double-tap the left or right side |
+| Seek | Down for transport, then select the timeline | Drag the timeline or swipe horizontally on the video at 1× zoom. Release to seek |
+| Speed | Up with controls hidden, then OK on the rate | Tap the rate at the top |
+| Picture | Up with controls hidden, then Right and OK | Tap **Picture** |
+| Zoom | Choose Source, 4:3 or 16:9 in Picture | Pinch up to 4×, drag to pan and use **Fit** to reset |
+
+When the transport is visible, directions move focus between controls. Speed ranges from 0.25× to 3× and stays in effect for the current session. Seeking requires a seekable source. A swipe spans at most two minutes. Zoom changes the video plane while subtitles and controls stay put. If a system video decoder fails after initialization, the player can retry once with a different decoder for unprotected video. Software decoding may be slower.
 
 ## Picture modes
 
@@ -51,5 +74,25 @@ The debug APK is in `app/build/outputs/apk/debug/app-debug.apk`. Release APKs ar
 ```
 
 The optional `-Resizable` switch selects 1920×1200 at 240 dpi, then 1080×2400 with the default density. It requires an AVD that supports those display modes and leaves the emulator at phone size. Omit the switch to test an emulator's current configuration. The script builds both variants, runs lint and JVM tests, installs the debug app and test APK only on the specified emulator, and checks the video surface using PixelCopy. See `app/build/reports/emulator` for instrumented results.
+
+### TV checks and Play preparation
+
+Install the Google TV API 36 x86_64 image in the SDK. The TV starter uses a private emulator directory under `build/tv`. Wait for the boot property to return `1` before running the tests.
+
+```powershell
+.\tools\start-tv.ps1
+& "$env:ANDROID_HOME\platform-tools\adb.exe" -s emulator-5586 shell getprop sys.boot_completed
+.\tools\check-android.ps1 -Serial emulator-5586 -AvdName CMedia_TV -ReportName googleTV
+.\gradlew.bat :app:bundleRelease
+.\tools\prepare-play-art.ps1
+.\tools\capture-play-preview.ps1 -Serial emulator-5586 -AvdName CMedia_TV -Form tv
+.\tools\capture-play-preview.ps1 -Serial emulator-5584 -AvdName Example_Resizable -Form phone
+```
+
+The capture script restarts the debug app on the named test emulator. It exports the home screen and the built-in picture demo as 24-bit PNGs. For tablet screenshots, select the tablet display mode and use `-Form tablet` in the mobile command. The form parameter labels the images and leaves the display mode alone.
+
+The test script verifies the emulator name and serial. It grants local network permission on API 37+ test emulators. Its media server runs on loopback. Tests check device XML, SOAP, folder traversal, direct URLs, playback, controls, lifecycle and all eight CRT effects. The TV branch sends remote keys. Mobile branches dispatch multi-touch events. No real media server is needed. Check discovery on actual hardware separately.
+
+The bundle at `app/build/outputs/bundle/release/app-release.aab` is unsigned. Draft store graphics are in `build/play-preview`. Use `-Launcher` only to regenerate the checked-in banner densities. See [the internal test plan](PLAY-TEST.md) before any signing or upload.
 
 The demo is original procedural artwork. To reproduce it in a fresh output directory, run `node <path-to-repo>/tools/create-demo.mjs` with Node.js 22 and FFmpeg with VP9 and WebP support. The generator writes relative to the current directory and refuses to overwrite existing media. The two output files are already checked in.

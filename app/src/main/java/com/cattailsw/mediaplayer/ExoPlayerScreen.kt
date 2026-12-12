@@ -9,6 +9,12 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.unit.sp
+import androidx.media3.common.Player
+import androidx.media3.common.PlaybackParameters
+import androidx.media3.common.VideoSize
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -22,6 +28,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import androidx.media3.common.util.Size
+import com.cattailsw.mediaplayer.ui.theme.Ink
 import com.cattailsw.mediaplayer.ui.theme.Mint
 import com.cattailsw.mediaplayer.ui.theme.Mist
 import com.cattailsw.mediaplayer.ui.theme.Paper
@@ -33,14 +40,53 @@ fun ExoPlayerScreen(
     editing: Boolean, onEdit: (Boolean) -> Unit, onExit: () -> Unit
 ) {
     val current = playback.player ?: return
-    var controls by remember { mutableStateOf(true) }
+    var controls by remember(current) { mutableStateOf(true) }
+    var view by remember { mutableStateOf<GesturePlayerView?>(null) }
+    var zoom by remember(current) { mutableFloatStateOf(1f) }
+    var feedback by remember(current) { mutableStateOf<String?>(null) }
+    var speed by remember(current) { mutableFloatStateOf(current.playbackParameters.speed) }
+    var speedMenu by remember(current) { mutableStateOf(false) }
+    var canChangeSpeed by remember(current) { mutableStateOf(false) }
+    var videoSize by remember(current) { mutableStateOf(current.videoSize) }
+    val options = remember { FocusRequester() }
+    var focusOptions by remember { mutableStateOf(false) }
+    val tv = isTelevision()
+    DisposableEffect(current) {
+        val listener = object : Player.Listener {
+            override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
+                speed = playbackParameters.speed
+            }
+            override fun onAvailableCommandsChanged(availableCommands: Player.Commands) {
+                canChangeSpeed = availableCommands.contains(Player.COMMAND_SET_SPEED_AND_PITCH)
+            }
+            override fun onVideoSizeChanged(size: VideoSize) { videoSize = size }
+        }
+        listener.onAvailableCommandsChanged(current.availableCommands)
+        current.addListener(listener)
+        onDispose { current.removeListener(listener) }
+    }
+    LaunchedEffect(editing, current, view) {
+        view?.let {
+            if (editing) it.hideController()
+            else if (tv) {
+                it.showController()
+                it.focusTransport()
+            }
+        }
+    }
+    LaunchedEffect(focusOptions, controls) {
+        if (focusOptions && controls && !editing) {
+            options.requestFocus()
+            focusOptions = false
+        }
+    }
     BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
         val side = maxWidth > maxHeight && maxWidth >= 540.dp
         val paneWidth = if (side && editing) minOf(maxWidth * .46f, 360.dp) else 0.dp
         val paneHeight = if (!side && editing) maxHeight * .56f else 0.dp
         Box(Modifier.fillMaxSize().padding(end = paneWidth, bottom = paneHeight),
             contentAlignment = Alignment.Center) {
-            val ratio = picture.shape.ratio
+            val ratio = if (playback.hdrOutput) null else picture.shape.ratio
             val raster = playback.raster
             var viewSize by remember { mutableStateOf(Size.ZERO) }
             LaunchedEffect(current, viewSize) {
@@ -48,15 +94,21 @@ fun ExoPlayerScreen(
             }
             AndroidView(
                 factory = { context ->
-                    (LayoutInflater.from(context).inflate(R.layout.fragment_exo_player, FrameLayout(context), false) as PlayerView).apply {
+                    (LayoutInflater.from(context).inflate(R.layout.fragment_exo_player, FrameLayout(context), false) as GesturePlayerView).apply {
+                        view = this
+                        onFeedback = { feedback = it }
+                        onZoom = { zoom = it }
+                        onOptions = { focusOptions = true }
                         setEnableComposeSurfaceSyncWorkaround(true)
                         setShowPreviousButton(false)
                         setShowNextButton(false)
                         setShowSubtitleButton(true)
                         setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
+                        if (tv) setControllerAnimationEnabled(false)
                         controllerShowTimeoutMs = 3000
                         setControllerVisibilityListener(PlayerView.ControllerVisibilityListener {
                             controls = it == View.VISIBLE
+                            if (!controls && tv && !this.editing) requestFocus()
                         })
                     }
                 },
@@ -64,9 +116,15 @@ fun ExoPlayerScreen(
                     .onSizeChanged {
                         viewSize = Size(it.width, it.height)
                     },
-                onRelease = { it.player = null },
+                onRelease = { it.bind(null) },
                 update = { view ->
-                    view.player = current
+                    view.bind(current)
+                    view.editing = editing
+                    view.aspect = ratio ?: when {
+                        raster.height > 0 -> raster.width.toFloat() / raster.height
+                        videoSize.height > 0 -> videoSize.width * videoSize.pixelWidthHeightRatio / videoSize.height
+                        else -> 0f
+                    }
                     view.resizeMode = if (ratio == null) AspectRatioFrameLayout.RESIZE_MODE_FIT
                         else AspectRatioFrameLayout.RESIZE_MODE_FILL
                     // Media3 fits into the *buffer* even in FILL mode. Give it a buffer at
@@ -82,6 +140,11 @@ fun ExoPlayerScreen(
                     }
                 }
             )
+            feedback?.let {
+                Text(it, Modifier.background(Ink.copy(alpha = .88f), MaterialTheme.shapes.medium)
+                    .padding(horizontal = 18.dp, vertical = 10.dp), color = Mint,
+                    style = MaterialTheme.typography.titleLarge)
+            }
             val problem = playback.problem
             if (problem != null) {
                 Column(Modifier.fillMaxSize().background(Color.Black).padding(16.dp),
@@ -95,28 +158,45 @@ fun ExoPlayerScreen(
                         else -> problem
                     }, color = Mist, style = MaterialTheme.typography.bodySmall)
                     Row {
-                        TextButton(onExit) { Text("Back") }
+                        TextButton(onExit, Modifier.focusRing()) { Text("Back") }
                         TextButton({
                             playback.media?.let { playback.open(it, picture, direct = playback.directOnly) }
                         }) { Text("Try again") }
                     }
                 }
-            } else if (controls && !editing) {
+            } else if ((controls || speedMenu) && !editing) {
                 Row(Modifier.align(Alignment.TopCenter).fillMaxWidth().background(
                     Brush.verticalGradient(listOf(Color(0xD9000000), Color.Transparent))
                 ).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onExit, Modifier.semantics { contentDescription = "Back" }) {
+                    IconButton(onExit, Modifier.focusRing().semantics { contentDescription = "Back" }) {
                         Symbol(Glyph.Back, Paper, Modifier.size(24.dp))
                     }
                     Text(title, Modifier.weight(1f).padding(horizontal = 6.dp), maxLines = 1,
                         overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
-                    FilledTonalButton({ onEdit(true) }, contentPadding = PaddingValues(horizontal = 14.dp)) {
+                    if (zoom > 1f) {
+                        TextButton({ view?.resetZoom() },
+                            Modifier.semantics { contentDescription = "Reset zoom" }) { Text("Fit") }
+                    }
+                    TextButton({ speedMenu = true }, Modifier.focusRequester(options).focusRing()
+                        .semantics { contentDescription = "Playback speed" }, enabled = canChangeSpeed) {
+                        Text(speedLabel(speed), fontSize = 16.sp)
+                    }
+                    FilledTonalButton({ onEdit(true) }, Modifier.focusRing(), contentPadding = PaddingValues(horizontal = 12.dp)) {
                         Symbol(Glyph.Adjust, Mint, Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                         Text("Picture")
                     }
                 }
             }
+        }
+        if (speedMenu) {
+            SpeedDialog(speed, onSelect = { rate ->
+                if (current.isCommandAvailable(Player.COMMAND_SET_SPEED_AND_PITCH)) {
+                    current.setPlaybackSpeed(rate)
+                    view?.showController()
+                }
+                speedMenu = false
+            }, onDismiss = { speedMenu = false })
         }
         if (editing) {
             PicturePanel(picture, onChange, playback.directOnly, playback.hdrOutput, onDone = { onEdit(false) },

@@ -17,7 +17,11 @@ import androidx.media3.common.util.Size
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.mediacodec.MediaCodecDecoderException
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 
 data class Playback(val uri: Uri, val title: String, val external: Boolean, val demo: Boolean)
@@ -36,6 +40,8 @@ class ExoHolderVM(app: Application) : AndroidViewModel(app) {
     var playing by mutableStateOf(false)
         private set
     private var resume = false
+    private var speed = 1f
+    private var failedVideoDecoder: String? = null
     private val main = Handler(Looper.getMainLooper())
     private var effect: CrtEffect? = null
     private var stopped = false
@@ -46,18 +52,32 @@ class ExoHolderVM(app: Application) : AndroidViewModel(app) {
         private set
 
     private val listener = object : Player.Listener {
+        override fun onPlaybackParametersChanged(playbackParameters: androidx.media3.common.PlaybackParameters) {
+            speed = playbackParameters.speed
+        }
+
         override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying }
 
         override fun onPlayerError(error: PlaybackException) {
             val current = player ?: return
             val item = media ?: return
-            if (!directOnly && (error.errorCode == PlaybackException.ERROR_CODE_VIDEO_FRAME_PROCESSING_FAILED ||
-                    error.errorCode == PlaybackException.ERROR_CODE_VIDEO_FRAME_PROCESSOR_INIT_FAILED)) {
+            val skipEffect = !directOnly &&
+                (error.errorCode == PlaybackException.ERROR_CODE_VIDEO_FRAME_PROCESSING_FAILED ||
+                    error.errorCode == PlaybackException.ERROR_CODE_VIDEO_FRAME_PROCESSOR_INIT_FAILED)
+            // Some codecs initialize successfully, then fail on the first input buffer.
+            // Try another system video decoder once. Keep the media, CRT graph settings and speed.
+            val format = (error as? ExoPlaybackException)?.rendererFormat
+            val failed = (error.cause as? MediaCodecDecoderException)?.codecInfo?.name
+            val retryDecoder = failedVideoDecoder == null && failed != null &&
+                error.errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED &&
+                format?.sampleMimeType?.startsWith("video/") == true && format.drmInitData == null
+            if (skipEffect || retryDecoder) {
                 // Wait for the current listener dispatch to finish before releasing the player.
                 val position = current.currentPosition
                 main.post {
                     if (player === current) {
-                        open(item, Picture(), position, shouldPlay, direct = true)
+                        open(item, effect?.picture ?: Picture(), position, shouldPlay,
+                            direct = directOnly || skipEffect, excludeDecoder = failedVideoDecoder ?: failed)
                     }
                 }
             } else {
@@ -66,16 +86,30 @@ class ExoHolderVM(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun open(item: Playback, picture: Picture, position: Long = 0, play: Boolean = true, direct: Boolean = false) {
+    fun open(item: Playback, picture: Picture, position: Long = 0, play: Boolean = true,
+             direct: Boolean = false, excludeDecoder: String? = null) {
         close()
         media = item
         directOnly = direct
-        val next = ExoPlayer.Builder(getApplication<Application>())
+        failedVideoDecoder = excludeDecoder
+        val app = getApplication<Application>()
+        val renderers = DefaultRenderersFactory(app).setEnableDecoderFallback(true)
+        if (excludeDecoder != null) {
+            renderers.setMediaCodecSelector { mime, secure, tunneling ->
+                val codecs = MediaCodecSelector.DEFAULT.getDecoderInfos(mime, secure, tunneling)
+                if (secure || !mime.startsWith("video/")) codecs
+                else codecs.filterNot { it.name == excludeDecoder }.sortedByDescending { it.softwareOnly }
+            }
+        }
+        val next = ExoPlayer.Builder(app, renderers)
+            .setSeekBackIncrementMs(10_000)
+            .setSeekForwardIncrementMs(10_000)
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSource))
             .setAudioAttributes(AudioAttributes.DEFAULT, true)
             .setHandleAudioBecomingNoisy(true)
             .build()
         player = next
+        next.setPlaybackSpeed(speed)
         next.addListener(listener)
         next.repeatMode = if (item.demo) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
         next.setMediaItem(MediaItem.fromUri(item.uri), position.coerceAtLeast(0))

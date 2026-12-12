@@ -25,6 +25,7 @@ import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
     private val display: MainViewModel by viewModels()
+    private val library: NetworkLibrary by viewModels()
     private val playback: ExoHolderVM by viewModels()
     private var title by mutableStateOf<String?>(null)
 
@@ -56,6 +57,8 @@ class MainActivity : ComponentActivity() {
                     onDispose { window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
                 }
                 MainNavigation(
+                    library = library,
+                    onStream = { url, name -> open(url.toUri(), streamName = name) },
                     playback = playback, picture = display.picture, name = title,
                     onChange = { display.change(it); playback.applyPicture(it) },
                     onOpen = { picker.launch(arrayOf("video/*", "audio/*")) },
@@ -84,9 +87,9 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun open(uri: Uri, external: Boolean = false, demo: Boolean = false,
-                     position: Long = 0L, play: Boolean = true) {
+                     position: Long = 0L, play: Boolean = true, streamName: String? = null) {
         title = null
-        val item = Playback(uri, if (demo) "Night train" else "Now playing", external, demo)
+        val item = Playback(uri, if (demo) "Night train" else streamName ?: "Now playing", external, demo)
         playback.open(item, display.picture, position, play)
         readName(uri)
     }

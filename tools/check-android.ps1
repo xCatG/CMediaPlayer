@@ -3,6 +3,7 @@ param(
     [Parameter(Mandatory)][ValidatePattern('^emulator-\d+$')][string]$Serial,
     [Parameter(Mandatory)][string]$AvdName,
     [switch]$Resizable,
+    [ValidatePattern('^[\w-]+$')][string]$ReportName = 'current',
     [string]$Sdk = $env:ANDROID_HOME
 )
 $ErrorActionPreference = 'Stop'
@@ -44,7 +45,7 @@ function Test-PlayerLayout([string]$Name, [int]$Width, [int]$Height, [string]$De
     $result | Tee-Object -FilePath (Join-Path $reports "$Name.txt")
     $pixels = Invoke-TestDevice logcat -T $time -d -s CrtTest:I
     $pixels | Tee-Object -FilePath (Join-Path $reports "$Name-pixels.txt")
-    if (!($result -match '^OK \(\d+ tests?\)') -or @($pixels -match 'blue MAE vs original').Count -ne 8) {
+    if (!($result -match '^OK \((?:[6-9]|[1-9]\d+) tests\)') -or @($pixels -match 'blue MAE vs original').Count -ne 8) {
         throw "Playback checks failed on $Name"
     }
 }
@@ -60,11 +61,15 @@ try {
     Confirm-TestDevice
     Invoke-TestDevice install -r (Join-Path $apk 'debug\app-debug.apk')
     Invoke-TestDevice install -r (Join-Path $apk 'androidTest\debug\app-debug-androidTest.apk')
+    if ([int](Invoke-TestDevice shell getprop ro.build.version.sdk) -ge 37) {
+        # The network tests connect only to an in-process loopback fixture.
+        Invoke-TestDevice shell pm grant com.cattailsw.mediaplayer android.permission.ACCESS_LOCAL_NETWORK
+    }
     if ($Resizable) {
         Test-PlayerLayout 'tablet' 1920 1200 '240'
         Test-PlayerLayout 'phone' 1080 2400 'reset'
     } else {
-        Test-PlayerLayout 'current' 0 0 ''
+        Test-PlayerLayout $ReportName 0 0 ''
     }
 } finally {
     $env:ANDROID_HOME = $previousHome

@@ -26,6 +26,7 @@ import com.cattailsw.mediaplayer.ui.theme.*
 
 @Composable
 fun MainNavigation(
+    library: NetworkLibrary, onStream: (String, String) -> Unit,
     playback: ExoHolderVM, picture: Picture, name: String?, onChange: (Picture) -> Unit,
     onOpen: () -> Unit, onDemo: () -> Unit, onExit: () -> Unit
 ) {
@@ -36,16 +37,24 @@ fun MainNavigation(
     }
     Surface(color = if (item == null) Ink else Color.Black, contentColor = Paper, modifier = Modifier.fillMaxSize()) {
         if (item == null) {
-            Home(picture, onOpen, onDemo, onPreview = { editing = true; onDemo() })
+            LibraryNavigation(library, onStream) { servers, url ->
+                val preview = { editing = true; onDemo() }
+                if (isTelevision()) TvHome(picture, onDemo, preview, servers, url)
+                else Home(picture, onOpen, onDemo, preview, servers, url)
+            }
         } else {
-            ExoPlayerScreen(playback, name ?: item.title, picture, onChange, editing,
-                onEdit = { editing = it }, onExit = { editing = false; onExit() })
+            // A decoder retry replaces the player. Reconnect the surface and all view callbacks.
+            key(playback.player) {
+                ExoPlayerScreen(playback, name ?: item.title, picture, onChange, editing,
+                    onEdit = { editing = it }, onExit = { editing = false; onExit() })
+            }
         }
     }
 }
 
 @Composable
-private fun Home(picture: Picture, onOpen: () -> Unit, onDemo: () -> Unit, onPreview: () -> Unit) {
+private fun Home(picture: Picture, onOpen: () -> Unit, onDemo: () -> Unit, onPreview: () -> Unit,
+                 servers: () -> Unit, url: () -> Unit) {
     BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.Center) {
         val wide = maxWidth >= 680.dp && maxWidth > maxHeight
         val gap = if (wide) 36.dp else 24.dp
@@ -58,18 +67,18 @@ private fun Home(picture: Picture, onOpen: () -> Unit, onDemo: () -> Unit, onPre
             if (wide) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(gap)) {
                     DemoCard(Modifier.weight(1.3f), onDemo)
-                    Actions(Modifier.weight(1f), picture, onOpen, onPreview)
+                    Actions(Modifier.weight(1f), picture, onOpen, onPreview, servers, url)
                 }
             } else {
                 DemoCard(Modifier.fillMaxWidth(), onDemo)
-                Actions(Modifier.fillMaxWidth(), picture, onOpen, onPreview)
+                Actions(Modifier.fillMaxWidth(), picture, onOpen, onPreview, servers, url)
             }
         }
     }
 }
 
 @Composable
-private fun DemoCard(modifier: Modifier, onDemo: () -> Unit) {
+internal fun DemoCard(modifier: Modifier, onDemo: () -> Unit) {
     Box(modifier.aspectRatio(4f / 3).clip(Shapes.large)
         .clickable(role = Role.Button, onClickLabel = "Play demo", onClick = onDemo)) {
         Image(painterResource(R.drawable.night_train), null, Modifier.matchParentSize(),
@@ -91,12 +100,19 @@ private fun DemoCard(modifier: Modifier, onDemo: () -> Unit) {
 }
 
 @Composable
-private fun Actions(modifier: Modifier, picture: Picture, onOpen: () -> Unit, onPreview: () -> Unit) {
+private fun Actions(modifier: Modifier, picture: Picture, onOpen: () -> Unit, onPreview: () -> Unit,
+                    servers: () -> Unit, url: () -> Unit) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Button(onOpen, Modifier.fillMaxWidth().heightIn(min = 60.dp), shape = Shapes.medium) {
             Symbol(Glyph.Folder, Ink, Modifier.size(22.dp))
             Spacer(Modifier.width(12.dp))
             Text("Open media", style = Typography.titleMedium)
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            FilledTonalButton(servers, Modifier.weight(1.35f).heightIn(min = 48.dp),
+                contentPadding = PaddingValues(8.dp), shape = Shapes.medium) { Text("Media servers") }
+            FilledTonalButton(url, Modifier.weight(1f).heightIn(min = 48.dp),
+                contentPadding = PaddingValues(8.dp), shape = Shapes.medium) { Text("Open URL") }
         }
         Surface(onClick = onPreview, shape = Shapes.medium, color = Panel) {
             Row(Modifier.fillMaxWidth().padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -108,7 +124,7 @@ private fun Actions(modifier: Modifier, picture: Picture, onOpen: () -> Unit, on
                 Symbol(Glyph.Next, Mist, Modifier.size(20.dp))
             }
         }
-        Text("Preview CRT modes with the demo or open a video or audio file from your device.",
+        Text("Double-tap the sides to skip 10 seconds. Drag to seek, or pinch to zoom and pan.",
             style = Typography.bodyMedium, color = Mist)
     }
 }
