@@ -1,0 +1,54 @@
+package com.cattailsw.mediaplayer
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale
+import com.cattailsw.mediaplayer.ui.theme.Mint
+
+internal enum class Glyph { Play, Folder, Back, Adjust, Done, Logo, Next }
+
+@Composable
+internal fun Symbol(icon: Glyph, color: Color, modifier: Modifier) {
+    Canvas(modifier) {
+        scale(size.minDimension / 24, pivot = Offset.Zero) {
+            fun line(x: Float, y: Float, endX: Float, endY: Float) =
+                drawLine(color, Offset(x, y), Offset(endX, endY), 2f, StrokeCap.Round)
+            when (icon) {
+                Glyph.Play -> drawPath(Path().apply {
+                    moveTo(6f, 3f); lineTo(21f, 12f); lineTo(6f, 21f); close()
+                }, color)
+                Glyph.Folder -> drawPath(Path().apply {
+                    moveTo(2f, 18f); lineTo(2f, 6f); quadraticTo(2f, 4f, 4f, 4f)
+                    lineTo(9f, 4f); lineTo(12f, 7f); lineTo(20f, 7f)
+                    quadraticTo(22f, 7f, 22f, 9f); lineTo(22f, 18f)
+                    quadraticTo(22f, 20f, 20f, 20f); lineTo(4f, 20f)
+                    quadraticTo(2f, 20f, 2f, 18f); close()
+                }, color, style = Stroke(2f))
+                Glyph.Back -> {
+                    line(4f, 12f, 20f, 12f); line(4f, 12f, 11f, 5f); line(4f, 12f, 11f, 19f)
+                }
+                Glyph.Next -> { line(9f, 6f, 15f, 12f); line(15f, 12f, 9f, 18f) }
+                Glyph.Done -> { line(4f, 12f, 9f, 17f); line(9f, 17f, 20f, 6f) }
+                Glyph.Adjust -> {
+                    line(3f, 7f, 21f, 7f); line(3f, 17f, 21f, 17f)
+                    drawCircle(color, 3f, Offset(8f, 7f)); drawCircle(color, 3f, Offset(16f, 17f))
+                }
+                Glyph.Logo -> {
+                    drawRoundRect(Mint, Offset(1f, 3.5f), Size(22f, 17f), CornerRadius(4f), Stroke(1.6f))
+                    listOf(Color(0xFFFF9293), Mint, Color(0xFF8BB3FF)).forEachIndexed { i, c ->
+                        val x = 9f + i * 3.3f
+                        drawLine(c, Offset(x, 7.5f + i * 1.8f), Offset(x, 16.5f - i * 1.8f), 2.2f)
+                    }
+                }
+            }
+        }
+    }
+}

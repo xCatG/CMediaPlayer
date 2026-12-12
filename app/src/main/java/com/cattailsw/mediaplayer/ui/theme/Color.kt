@@ -2,7 +2,8 @@ package com.cattailsw.mediaplayer.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-val Purple200 = Color(0xFFBB86FC)
-val Purple500 = Color(0xFF6200EE)
-val Purple700 = Color(0xFF3700B3)
-val Teal200 = Color(0xFF03DAC5)
+val Ink = Color(0xFF0B1017)
+val Panel = Color(0xFF171F2A)
+val Mint = Color(0xFF77E8CD)
+val Mist = Color(0xFFA7B5C7)
+val Paper = Color(0xFFF3F7FB)

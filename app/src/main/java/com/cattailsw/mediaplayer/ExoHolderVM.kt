@@ -1,100 +1,140 @@
 package com.cattailsw.mediaplayer
 
-import android.content.Context
+import android.app.Application
 import android.net.Uri
-import android.util.Log
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.viewModelScope
+import android.os.Handler
+import android.os.Looper
+import androidx.annotation.OptIn
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.AndroidViewModel
+import androidx.media3.common.AudioAttributes
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.util.Size
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
-import androidx.media3.exoplayer.util.EventLogger
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.launch
-import okhttp3.OkHttpClient
 
-sealed class PlayerState {
-    object Idle: PlayerState()
-    object Playing: PlayerState()
-}
+data class Playback(val uri: Uri, val title: String, val external: Boolean, val demo: Boolean)
 
-class ExoHolderVM(
-    private val okHttpClient: OkHttpClient = DIGraph.okHttpClient,
-) : ViewModel() {
-    private var _exoPlayer: ExoPlayer? = null
-    private var currentMediaItem: MediaItem? = null
+@OptIn(UnstableApi::class)
+class ExoHolderVM(app: Application) : AndroidViewModel(app) {
+    private val dataSource = DefaultDataSource.Factory(app, OkHttpDataSource.Factory(DIGraph.okHttpClient))
+    var media by mutableStateOf<Playback?>(null)
+        private set
+    var player by mutableStateOf<ExoPlayer?>(null)
+        private set
+    var problem by mutableStateOf<String?>(null)
+        private set
+    var directOnly by mutableStateOf(false)
+        private set
+    var playing by mutableStateOf(false)
+        private set
+    private var resume = false
+    private val main = Handler(Looper.getMainLooper())
+    private var effect: CrtEffect? = null
+    private var stopped = false
+    val shouldPlay get() = resume || player?.playWhenReady == true
+    var hdrOutput by mutableStateOf(false)
+        private set
+    var raster by mutableStateOf(Size.ZERO)
+        private set
 
-    private val _exoPlayerState = MutableStateFlow<PlayerState>(PlayerState.Idle)
-    val playerState: StateFlow<PlayerState>
-        get() = _exoPlayerState
+    private val listener = object : Player.Listener {
+        override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying }
 
-    val player: Player
-        get() = requireNotNull(_exoPlayer)
-
-    fun initPlayer(context: Context) {
-        if (_exoPlayer == null) {
-            val okHttpFactory = OkHttpDataSource.Factory(okHttpClient)
-            val defaultDataSource = DefaultDataSource.Factory(context, okHttpFactory)
-            val player = ExoPlayer.Builder(context.applicationContext)
-                .setMediaSourceFactory(
-                    DefaultMediaSourceFactory(context.applicationContext)
-                    .setDataSourceFactory(defaultDataSource)
-                )
-                .build()
-            player.addAnalyticsListener(EventLogger())
-            player.addListener(object: Player.Listener {
-                override fun onIsPlayingChanged(isPlaying: Boolean) {
-                    viewModelScope.launch {
-                        if (isPlaying) {
-                            _exoPlayerState.emit(PlayerState.Playing)
-                        } else {
-                            _exoPlayerState.emit(PlayerState.Idle)
-                        }
+        override fun onPlayerError(error: PlaybackException) {
+            val current = player ?: return
+            val item = media ?: return
+            if (!directOnly && (error.errorCode == PlaybackException.ERROR_CODE_VIDEO_FRAME_PROCESSING_FAILED ||
+                    error.errorCode == PlaybackException.ERROR_CODE_VIDEO_FRAME_PROCESSOR_INIT_FAILED)) {
+                // Wait for the current listener dispatch to finish before releasing the player.
+                val position = current.currentPosition
+                main.post {
+                    if (player === current) {
+                        open(item, Picture(), position, shouldPlay, direct = true)
                     }
                 }
-            })
-            _exoPlayer = player
-        }
-    }
-
-    // we currently only support opening one item
-    fun replaceItem(uri: Uri, mime:String? = null) {
-        val builder = MediaItem.Builder().setUri(uri)
-        if (mime != null) {
-            builder.setMimeType(mime)
-        }
-
-        val mediaItem = builder.build()
-        if (currentMediaItem != mediaItem) {
-
-            _exoPlayer?.let { player ->
-                player.clearMediaItems()
-                player.addMediaItem(mediaItem)
-                player.prepare()
+            } else {
+                problem = error.errorCodeName.removePrefix("ERROR_CODE_").replace('_', ' ')
             }
-            currentMediaItem = mediaItem
-        } else {
-            Log.d("ExoHolderVM", "got the same media item, ignoring replace call")
         }
     }
 
-    fun stop() {
-        _exoPlayer?.stop()
-    }
-
-    fun releasePlayer() {
-        _exoPlayer?.apply {
-            release()
+    fun open(item: Playback, picture: Picture, position: Long = 0, play: Boolean = true, direct: Boolean = false) {
+        close()
+        media = item
+        directOnly = direct
+        val next = ExoPlayer.Builder(getApplication<Application>())
+            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSource))
+            .setAudioAttributes(AudioAttributes.DEFAULT, true)
+            .setHandleAudioBecomingNoisy(true)
+            .build()
+        player = next
+        next.addListener(listener)
+        next.repeatMode = if (item.demo) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+        next.setMediaItem(MediaItem.fromUri(item.uri), position.coerceAtLeast(0))
+        // Install once before prepare. Each callback is scoped to this player.
+        if (!direct) {
+            val crt = CrtEffect(picture,
+                onHdr = { hdr -> main.post { if (player === next) hdrOutput = hdr } },
+                onRaster = { size -> main.post { if (player === next) raster = size } })
+            effect = crt
+            next.setVideoEffects(listOf(crt))
         }
-        _exoPlayer = null
+        resume = play && stopped
+        next.playWhenReady = play && !stopped
+        next.prepare()
     }
 
-    override fun onCleared() {
-        super.onCleared()
-        releasePlayer()
+    fun viewport(width: Int, height: Int) {
+        effect?.viewport = Size(width, height)
     }
+
+    fun applyPicture(picture: Picture) {
+        val current = player ?: return
+        val crt = effect ?: return
+        if (crt.picture == picture) return
+        crt.picture = picture
+        if (!current.playWhenReady && current.isCurrentMediaItemSeekable && current.videoFormat != null) {
+            // A same-millisecond seek is a no-op in ExoPlayerImplInternal. Seek away
+            // and back in one dispatch so repeated adjustments cannot move the playhead.
+            val position = current.currentPosition
+            current.seekTo(if (position > 0) position - 1 else 1)
+            current.seekTo(position)
+        }
+    }
+
+    fun background() {
+        stopped = true
+        resume = shouldPlay
+        player?.pause()
+    }
+
+    fun foreground() {
+        stopped = false
+        if (resume) player?.play()
+        resume = false
+    }
+
+    fun close() {
+        player?.removeListener(listener)
+        player?.release()
+        player = null
+        media = null
+        problem = null
+        playing = false
+        effect = null
+        raster = Size.ZERO
+        hdrOutput = false
+        directOnly = false
+        resume = false
+    }
+
+    override fun onCleared() = close()
 }

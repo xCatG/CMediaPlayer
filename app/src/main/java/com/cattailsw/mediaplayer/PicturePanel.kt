@@ -1,0 +1,127 @@
+package com.cattailsw.mediaplayer
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import com.cattailsw.mediaplayer.ui.theme.Ink
+import com.cattailsw.mediaplayer.ui.theme.Mint
+import com.cattailsw.mediaplayer.ui.theme.Mist
+import com.cattailsw.mediaplayer.ui.theme.Panel
+import com.cattailsw.mediaplayer.ui.theme.Paper
+import kotlin.math.roundToInt
+
+@Composable
+fun PicturePanel(picture: Picture, change: (Picture) -> Unit, directOnly: Boolean, hdrOutput: Boolean,
+                 onDone: () -> Unit, modifier: Modifier) {
+    Column(modifier.background(Ink).padding(horizontal = 16.dp)) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Picture", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+            TextButton(onDone) { Text("Done") }
+        }
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 12.dp)) {
+            if (!hdrOutput) Row(Modifier.fillMaxWidth().selectableGroup().clip(MaterialTheme.shapes.small).background(Panel)) {
+                FrameShape.entries.forEach { shape ->
+                    val selected = shape == picture.shape
+                    Box(Modifier.weight(1f).heightIn(min = 48.dp).padding(3.dp).clip(MaterialTheme.shapes.small)
+                        .background(if (selected) Mint else Color.Transparent)
+                        .selectable(selected, role = Role.RadioButton) { change(picture.copy(shape = shape)) },
+                        contentAlignment = Alignment.Center) {
+                        Text(shape.title, color = if (selected) Ink else Paper,
+                            style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            if (hdrOutput) {
+                Text("HDR output uses the original picture. CRT modes are available for SDR.", color = Mist)
+            } else if (directOnly) {
+                Text("Video effects unavailable. Playing the original picture.", color = Mist)
+            } else {
+                if (picture.mode != CrtMode.ORIGINAL) {
+                    Adjustment("Strength", picture.strength) { change(picture.copy(strength = it)) }
+                    if (picture.mode.flat) {
+                        Adjustment("Corner falloff", picture.corners, falloff = true) {
+                            change(picture.copy(corners = it))
+                        }
+                    }
+                }
+                Text("Picture mode", Modifier.padding(bottom = 6.dp),
+                    style = MaterialTheme.typography.labelLarge, color = Mist)
+                Column(Modifier.selectableGroup()) {
+                    CrtMode.entries.forEach { mode ->
+                        val selected = mode == picture.mode
+                        Row(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small)
+                            .background(if (selected) Mint.copy(alpha = .12f) else Color.Transparent)
+                            .selectable(selected, role = Role.RadioButton) { change(picture.copy(mode = mode)) }
+                            .padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            MaskSample(mode)
+                            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                                Text(mode.title, style = MaterialTheme.typography.titleMedium,
+                                    color = if (selected) Mint else Paper)
+                                Text(mode.summary, style = MaterialTheme.typography.bodySmall, color = Mist)
+                            }
+                            if (selected) Symbol(Glyph.Done, Mint, Modifier.size(20.dp))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Adjustment(label: String, value: Int, falloff: Boolean = false, commit: (Int) -> Unit) {
+    val state = remember(value) { SliderState(value.toFloat(), trackRange = 0f..100f) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
+        Text(if (falloff) "${(state.value / 2).roundToInt() / 10f}%" else "${state.value.roundToInt()}%",
+            color = Mint, style = MaterialTheme.typography.labelMedium)
+    }
+    Slider(state = state, onValueChange = { state.value = it },
+        modifier = Modifier.semantics { contentDescription = label },
+        onValueChangeFinished = { commit(state.value.roundToInt()) })
+}
+
+@Composable
+private fun MaskSample(mode: CrtMode) {
+    if (mode == CrtMode.ORIGINAL) {
+        Symbol(Glyph.Logo, Mint, Modifier.size(34.dp))
+        return
+    }
+    val columns = when (mode) {
+        CrtMode.FD, CrtMode.LIVING_ROOM -> 9
+        CrtMode.G200, CrtMode.ARCADE -> 12
+        CrtMode.T966, CrtMode.STUDIO -> 15
+        CrtMode.FW900 -> 18
+        else -> 6
+    }
+    val colors = listOf(Color(0xFFFF8998), Mint, Color(0xFF84AAFF))
+    Canvas(Modifier.size(34.dp, 26.dp).clip(MaterialTheme.shapes.extraSmall).background(Panel)) {
+        val pitch = size.width / columns
+        for (i in 0 until columns) {
+            val x = pitch * (i + .5f)
+            drawLine(colors[i % 3], Offset(x, 0f), Offset(x, size.height), pitch * .64f)
+        }
+        val rows = if (mode.flat) 2 else 6
+        for (i in 0 until rows) {
+            val y = size.height * (i + .5f) / rows
+            drawLine(Ink.copy(alpha = if (mode.flat) .4f else .9f), Offset(0f, y), Offset(size.width, y),
+                if (mode.flat) .7.dp.toPx() else 1.5.dp.toPx())
+        }
+    }
+}

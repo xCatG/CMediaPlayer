@@ -1,151 +1,127 @@
 package com.cattailsw.mediaplayer
 
-import android.content.Intent.ACTION_VIEW
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
-import android.util.Log
+import android.provider.OpenableColumns
 import android.view.WindowManager
-import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
-import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.Button
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.tooling.preview.Preview
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.flowWithLifecycle
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.core.net.toUri
 import androidx.lifecycle.lifecycleScope
-import androidx.navigation.NavDeepLink
-import androidx.navigation.compose.rememberNavController
 import com.cattailsw.mediaplayer.ui.theme.CMediaPlayerTheme
-import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-
-
-private const val TAG = "MainActivity"
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
-
-    private val viewModel: MainViewModel by viewModels()
-    private val exoHolder: ExoHolderVM by viewModels()
+    private val display: MainViewModel by viewModels()
+    private val playback: ExoHolderVM by viewModels()
+    private var title by mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        exoHolder.initPlayer(applicationContext)
-        val deepLink: NavDeepLink = NavDeepLink.Builder().setAction(ACTION_VIEW)
-            .setMimeType("video/*")
-            .build()
-
-        lifecycleScope.launch {
-            // keep screen on when player is in play state.
-            exoHolder.playerState.flowWithLifecycle(lifecycle, Lifecycle.State.RESUMED)
-                .collectLatest {
-                    when (it) {
-                        PlayerState.Idle -> {
-                            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                        }
-
-                        PlayerState.Playing -> {
-                            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                        }
-                    }
-                }
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+        )
+        if (playback.media == null) {
+            val uri = savedInstanceState?.getString("uri")?.toUri()
+            if (uri != null) {
+                open(uri, savedInstanceState.getBoolean("external"), savedInstanceState.getBoolean("demo"),
+                    savedInstanceState.getLong("position"), savedInstanceState.getBoolean("play"))
+            } else if (savedInstanceState == null) {
+                openExternal(intent)
+            }
+        } else {
+            playback.media?.let { readName(it.uri) }
         }
 
         setContent {
-            // TODO: support non-GMS devices by checking if this is not available and fall back
-            // to SAF document opening?
-            val pickMedia = rememberLauncherForActivityResult(
-                contract = ActivityResultContracts.PickVisualMedia(),
-                onResult = { uri ->
-                    viewModel.handleResult(uri)
+            CMediaPlayerTheme {
+                val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) {
+                    if (it != null) open(it)
                 }
-            )
-
-            val navController = rememberNavController()
-
-            MainNavGraph(
-                exoHolder = exoHolder, extDeepLink = deepLink, navController = navController,
-                mainOpenAction = { viewModel.openLocalFileBrowser() },
-                exoScreenBackAction = {
-                    exoHolder.stop()
-                    // this crashes if we are rendering external media, need to figure out why
-                    navController.navigateUp()
-                },
-            )
-
-            val state = viewModel.state.collectAsState()
-
-            when (state.value) {
-                MainState.Empty -> {
-                    // this causes external media to end up on main first
-                    // navController.navigate("main")
+                DisposableEffect(playback.playing) {
+                    if (playback.playing) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    onDispose { window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
                 }
-
-                is MainState.OpenFile -> {
-                    pickMedia.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
-                }
-
-                is MainState.LaunchMedia -> {
-                    val uri = (state.value as MainState.LaunchMedia).uri
-                    exoHolder.replaceItem(uri)
-                    Log.d(TAG, "got media intent for ${(state.value as MainState.LaunchMedia).uri}")
-                    navController.navigate(PlayerDestinations.LOCAL_MEDIA)
-                }
-
-                MainState.ErrorOpen -> {
-                    Toast.makeText(this@MainActivity, "open failed", Toast.LENGTH_SHORT).show()
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun MainScreen(
-    openLocal: () -> Unit,
-    launch: () -> Unit
-) {
-    CMediaPlayerTheme {
-        // A surface container using the 'background' color from the theme
-        Surface(
-            modifier = Modifier.fillMaxSize(),
-            color = MaterialTheme.colorScheme.background
-        ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-
-                Button(openLocal) {
-                    Text("Open Local File")
-                }
-
-                Button(
-                    launch
-                ) {
-                    Text("launch player")
-                }
+                MainNavigation(
+                    playback = playback, picture = display.picture, name = title,
+                    onChange = { display.change(it); playback.applyPicture(it) },
+                    onOpen = { picker.launch(arrayOf("video/*", "audio/*")) },
+                    onDemo = { open("android.resource://$packageName/${R.raw.night_train}".toUri(), demo = true) },
+                    onExit = {
+                        val external = playback.media?.external == true
+                        playback.close()
+                        if (external) finish()
+                    }
+                )
             }
         }
     }
 
-}
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        openExternal(intent)
+    }
 
+    private fun openExternal(intent: Intent) {
+        val uri = intent.data ?: return
+        if (intent.action == Intent.ACTION_VIEW && uri.scheme in setOf("content", "file", "http", "https")) {
+            open(uri, external = true)
+        }
+    }
 
-@Preview(showBackground = true)
-@Composable
-fun DefaultPreview() {
-    CMediaPlayerTheme {
-        MainScreen({}, {})
+    private fun open(uri: Uri, external: Boolean = false, demo: Boolean = false,
+                     position: Long = 0L, play: Boolean = true) {
+        title = null
+        val item = Playback(uri, if (demo) "Night train" else "Now playing", external, demo)
+        playback.open(item, display.picture, position, play)
+        readName(uri)
+    }
+
+    private fun readName(uri: Uri) {
+        if (uri.scheme != "content") return
+        lifecycleScope.launch {
+            val name = withContext(Dispatchers.IO) {
+                runCatching {
+                    contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                        ?.use { if (it.moveToFirst()) it.getString(0) else null }
+                }.getOrNull()
+            }
+            if (playback.media?.uri == uri) title = name
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        playback.media?.let {
+            outState.putString("uri", it.uri.toString())
+            outState.putBoolean("external", it.external)
+            outState.putBoolean("demo", it.demo)
+            outState.putLong("position", playback.player?.currentPosition ?: 0L)
+            outState.putBoolean("play", playback.shouldPlay)
+        }
+        super.onSaveInstanceState(outState)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        playback.foreground()
+    }
+
+    override fun onStop() {
+        if (!isChangingConfigurations) playback.background()
+        super.onStop()
     }
 }

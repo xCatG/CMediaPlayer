@@ -1,0 +1,292 @@
+package com.cattailsw.mediaplayer
+
+import android.content.Context
+import android.opengl.GLES20
+import androidx.media3.common.C
+import androidx.media3.common.VideoFrameProcessingException
+import androidx.media3.common.util.GlProgram
+import androidx.media3.common.util.GlUtil
+import androidx.media3.common.util.Size
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.effect.BaseGlShaderProgram
+import androidx.media3.effect.GlEffect
+import androidx.media3.effect.GlShaderProgram
+import androidx.media3.effect.PassthroughShaderProgram
+import kotlin.math.exp
+import kotlin.math.roundToInt
+
+/**
+ * One effect per player. The main thread publishes immutable settings and the GL thread
+ * consumes the latest snapshot at frame boundaries, without draining or replacing the graph.
+ */
+@UnstableApi
+class CrtEffect(
+    initial: Picture,
+    private val onHdr: (Boolean) -> Unit,
+    internal val onRaster: (Size) -> Unit
+) : GlEffect {
+    @Volatile var picture = initial
+    @Volatile var viewport = Size.ZERO
+
+    @Throws(VideoFrameProcessingException::class)
+    override fun toGlShaderProgram(context: Context, useHdr: Boolean): GlShaderProgram {
+        onHdr(useHdr)
+        if (useHdr) return PassthroughShaderProgram()
+        return try {
+            CrtProgram(context, this)
+        } catch (e: Exception) {
+            throw VideoFrameProcessingException.from(e)
+        }
+    }
+}
+
+// Active face and grille pitches in mm. Only the TV has a specified total slit count.
+private data class Tube(
+    val width: Float,
+    val height: Float,
+    val center: Float,
+    val edge: Float,
+    val slits: Int = 0,
+)
+
+private val fw900 = Tube(474f, 296f, .23f, .27f)
+
+private data class Preset(
+    val pattern: Int, // -1 flat, 0 RGB, 1 slot, 2 dot
+    val scan: Float,
+    val mask: Float,
+    val bloom: Float,
+    val curveOrWire: Float,
+    val shift: Float,
+    val tube: Tube? = null,
+)
+
+private fun preset(mode: CrtMode) = when (mode) {
+    CrtMode.ARCADE -> Preset(0, .48f, .46f, .32f, .32f, .12f)
+    CrtMode.LIVING_ROOM -> Preset(1, .31f, .55f, .44f, .62f, .35f)
+    CrtMode.STUDIO -> Preset(2, .66f, .36f, .14f, .16f, .04f)
+    CrtMode.AFTERGLOW -> Preset(0, .39f, .56f, .70f, .42f, .29f)
+    CrtMode.FD -> Preset(-1, .50f, .65f, .18f, .35f, .04f, Tube(662.4f, 372.6f, .42f, .58f, 1331))
+    CrtMode.FW900 -> Preset(-1, .40f, .58f, .09f, .31f, .02f, fw900)
+    CrtMode.G200 -> Preset(-1, .43f, .62f, .13f, .29f, .03f, Tube(312f, 234f, .24f, .25f))
+    CrtMode.T966 -> Preset(-1, .42f, .60f, .10f, .33f, .02f, Tube(388f, 291f, .25f, .25f))
+    CrtMode.ORIGINAL -> Preset(0, 0f, 0f, 0f, 0f, 0f)
+}
+
+@UnstableApi
+private class CrtProgram(private val context: Context, private val effect: CrtEffect) :
+    BaseGlShaderProgram(false, 1) {
+    private var applied: Picture? = null
+    private var viewport = Size.ZERO
+    private var raster = Size.ZERO
+    private var output = Size.ZERO
+    private val display = GlProgram(context, "crt_vertex.glsl", "crt_display.glsl")
+    private var history: Afterglow? = null
+
+    private fun update(picture: Picture, view: Size) {
+        val profile = preset(picture.mode)
+        val strength = if (picture.filtered) picture.strength / 100f else 0f
+        val aspect = picture.shape.ratio ?: (raster.width.toFloat() / raster.height)
+        // Use the visible video area, excluding the player's black bars. Keep the
+        // intermediate image full resolution even when the mask needs a coarser pitch.
+        val width = if (view.width > 0) minOf(view.width.toFloat(), view.height * aspect) else output.width.toFloat()
+        val gridWidth = minOf(width, output.width.toFloat()).coerceAtLeast(1f)
+        val gridHeight = minOf(width / aspect, output.height.toFloat()).coerceAtLeast(1f)
+        display.setFloatsUniform("uSize", floatArrayOf(gridWidth, gridHeight))
+        display.setIntUniform("uPattern", profile.pattern)
+        display.setFloatUniform("uStrength", strength)
+        display.setFloatUniform("uFalloff", if (picture.mode.flat) picture.corners / 2000f else 0f)
+        display.setFloatUniform("uShift", profile.shift)
+        display.setFloatsUniform("uControls",
+            floatArrayOf(profile.scan, profile.mask, profile.bloom, profile.curveOrWire))
+        profile.tube?.let { configureTube(it, aspect, gridWidth, gridHeight) }
+        if (applied?.mode != picture.mode || applied?.strength != picture.strength) {
+            val previous = history
+            history = null
+            previous?.release()
+            if (picture.mode == CrtMode.AFTERGLOW && picture.filtered) {
+                history = Afterglow(context, strength)
+                history!!.configure(raster.width, raster.height)
+            }
+        }
+        viewport = view
+        applied = picture
+    }
+
+    override fun configure(inputWidth: Int, inputHeight: Int): Size {
+        try {
+            require(inputWidth > 0 && inputHeight > 0)
+            // Fit the long and short sides independently of orientation. Never shrink an HD source.
+            val scale = maxOf(
+                1.0,
+                minOf(1920.0 / maxOf(inputWidth, inputHeight), 1080.0 / minOf(inputWidth, inputHeight)),
+            )
+            output = Size((inputWidth * scale).roundToInt(), (inputHeight * scale).roundToInt())
+            raster = Size(inputWidth, inputHeight)
+            effect.onRaster(raster)
+            display.setQuad()
+            display.setFloatsUniform("uRaster", floatArrayOf(inputWidth.toFloat(), inputHeight.toFloat()))
+            applied = null
+            return output
+        } catch (e: Exception) {
+            throw VideoFrameProcessingException.from(e)
+        }
+    }
+
+    private fun configureTube(tube: Tube, aspect: Float, width: Float, height: Float) {
+        val half = tube.width / (2f * tube.center)
+        val taper = 1f - tube.center / tube.edge
+        val power = if (tube.slits == 0) 3f else taper / (1f - tube.slits / (2f * half))
+        val span = minOf(1f, aspect * tube.height / tube.width)
+        // Magnify all pitches together when the finest grille (FW900) would alias.
+        val density = minOf(1f, width / (2.5f * (fw900.width / fw900.center) * span))
+        display.setFloatsUniform("uTube", floatArrayOf(half * density, taper, power, span))
+        display.setFloatUniform("uWirePixels", .1f * height / minOf(tube.height, tube.width / aspect))
+    }
+
+    override fun drawFrame(inputTexId: Int, presentationTimeUs: Long) {
+        try {
+            val picture = effect.picture
+            val view = effect.viewport
+            if (picture != applied || view != viewport) update(picture, view)
+            val signal = history?.accumulate(inputTexId, presentationTimeUs, output) ?: inputTexId
+            display.drawQuad(signal)
+        } catch (e: Exception) {
+            history?.reset()
+            throw VideoFrameProcessingException.from(e, presentationTimeUs)
+        }
+    }
+
+    override fun flush() {
+        history?.reset()
+        super.flush()
+    }
+
+    override fun signalEndOfCurrentInputStream() {
+        history?.reset()
+        super.signalEndOfCurrentInputStream()
+    }
+
+    override fun release() {
+        releaseAll({ history?.release() }, { display.delete() }, { super.release() })
+    }
+}
+
+/** Two private, unwarped signal buffers. No borrowing input textures after drawFrame returns. */
+@UnstableApi
+private class Afterglow(context: Context, strength: Float) {
+    private val textures = IntArray(2)
+    private val framebuffers = IntArray(2)
+    private val savedTarget = IntArray(1)
+    private val decay = FloatArray(3)
+    private val tauUs = 100.0 + 240_000.0 * .84 * .84 * strength * strength
+    private var previousUs = C.TIME_UNSET
+    private var next = 0
+    private var raster = Size.ZERO
+    private val program = GlProgram(context, "crt_vertex.glsl", "crt_afterglow.glsl")
+
+    fun reset() {
+        previousUs = C.TIME_UNSET
+    }
+
+    fun configure(width: Int, height: Int) {
+        reset()
+        raster = Size(width, height)
+        if (textures[0] == 0) {
+            program.setQuad()
+            GLES20.glGenTextures(2, textures, 0)
+            GLES20.glGenFramebuffers(2, framebuffers, 0)
+            GlUtil.checkGlError()
+        }
+        withSavedTarget {
+            for (i in textures.indices) {
+                GlUtil.bindTexture(GLES20.GL_TEXTURE_2D, textures[i], GLES20.GL_LINEAR)
+                GLES20.glTexImage2D(
+                    GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, width, height, 0,
+                    GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, null,
+                )
+                GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, framebuffers[i])
+                GLES20.glFramebufferTexture2D(
+                    GLES20.GL_FRAMEBUFFER, GLES20.GL_COLOR_ATTACHMENT0, GLES20.GL_TEXTURE_2D, textures[i], 0,
+                )
+                GlUtil.checkGlError()
+                val status = GLES20.glCheckFramebufferStatus(GLES20.GL_FRAMEBUFFER)
+                check(status == GLES20.GL_FRAMEBUFFER_COMPLETE) { "Incomplete CRT history FBO: $status" }
+            }
+        }
+    }
+
+    fun accumulate(input: Int, timeUs: Long, output: Size): Int {
+        val dt = if (previousUs == C.TIME_UNSET || timeUs == C.TIME_UNSET) 0L else timeUs - previousUs
+        val continuous = dt in 1L..150_000L
+        // Re-seed both samplers from this frame after a discontinuity. Never sample stale storage.
+        val old = if (continuous) textures[1 - next] else input
+        val elapsed = if (continuous) dt / tauUs else Double.POSITIVE_INFINITY
+        decay[0] = exp(-1.05 * elapsed).toFloat()
+        decay[1] = exp(-.92 * elapsed).toFloat()
+        decay[2] = exp(-1.16 * elapsed).toFloat()
+        program.setSamplerTexIdUniform("uPrevious", old, 1)
+        program.setFloatsUniform("uDecay", decay)
+
+        withSavedTarget(output) {
+            GlUtil.focusFramebufferUsingCurrentContext(framebuffers[next], raster.width, raster.height)
+            program.drawQuad(input)
+        }
+        previousUs = timeUs
+        val result = textures[next]
+        next = 1 - next
+        return result
+    }
+
+    // BaseGlShaderProgram focuses a full output viewport before drawFrame. Allocation
+    // changes only the FBO binding, while accumulation changes the viewport as well.
+    private inline fun withSavedTarget(viewport: Size? = null, action: () -> Unit) {
+        GLES20.glGetIntegerv(GLES20.GL_FRAMEBUFFER_BINDING, savedTarget, 0)
+        GlUtil.checkGlError()
+        try {
+            action()
+        } finally {
+            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, savedTarget[0])
+            if (viewport != null) GLES20.glViewport(0, 0, viewport.width, viewport.height)
+            GlUtil.checkGlError()
+        }
+    }
+
+    fun release() {
+        releaseAll(
+            {
+                GLES20.glDeleteFramebuffers(2, framebuffers, 0)
+                GLES20.glDeleteTextures(2, textures, 0)
+                GlUtil.checkGlError()
+            },
+            { program.delete() },
+        )
+    }
+}
+
+@UnstableApi
+private fun GlProgram.setQuad() {
+    setBufferAttribute("aPosition", GlUtil.getNormalizedCoordinateBounds(), GlUtil.HOMOGENEOUS_COORDINATE_VECTOR_SIZE)
+}
+
+@UnstableApi
+private fun GlProgram.drawQuad(texture: Int) {
+    use()
+    setSamplerTexIdUniform("uSignal", texture, 0)
+    bindAttributesAndUniforms()
+    GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+    GlUtil.checkGlError()
+}
+
+@UnstableApi
+private fun releaseAll(vararg actions: () -> Unit) {
+    var failure: VideoFrameProcessingException? = null
+    for (action in actions) {
+        try {
+            action()
+        } catch (e: Exception) {
+            if (failure == null) failure = VideoFrameProcessingException.from(e) else failure.addSuppressed(e)
+        }
+    }
+    failure?.let { throw it }
+}
