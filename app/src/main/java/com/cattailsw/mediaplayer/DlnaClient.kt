@@ -22,6 +22,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import okhttp3.Call
 import okhttp3.Callback
+import okhttp3.ConnectionPool
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
@@ -36,10 +37,16 @@ import org.xml.sax.helpers.DefaultHandler
 
 data class DlnaServer(val title: String, val controlUrl: String, val serviceType: String)
 data class DlnaItem(val title: String, val id: String, val url: String?)
-data class DlnaPage(val items: List<DlnaItem>, val nextOffset: Int?)
+data class DlnaPage(
+    val items: List<DlnaItem>,
+    val nextOffset: Int?,
+    val serverEmpty: Boolean = false
+)
 
 class DlnaClient(private val client: OkHttpClient) {
     private val http = client.newBuilder()
+        // Do not borrow an idle connection from Media3 on the same server.
+        .connectionPool(ConnectionPool(0, 1, TimeUnit.SECONDS))
         .cache(null)
         .proxy(Proxy.NO_PROXY)
         .followRedirects(false)
@@ -116,7 +123,9 @@ class DlnaClient(private val client: OkHttpClient) {
     }
 
     private suspend fun fetch(request: Request, limit: Long): String = suspendCancellableCoroutine { cont ->
-        val call = http.newCall(request)
+        // Some DLNA servers close an HTTP/1.1 socket without announcing it.
+        // Keep description and Browse requests independent. Media playback uses its own client.
+        val call = http.newCall(request.newBuilder().header("Connection", "close").build())
         cont.invokeOnCancellation { call.cancel() }
         call.enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) {
@@ -230,12 +239,16 @@ internal object DlnaWire {
             DlnaItem(title, id, url)
         }
         // StartingIndex counts server rows, including images and unsupported media.
-        val count = response.value("NumberReturned").toIntOrNull() ?: rows.size
+        val returned = response.value("NumberReturned").toIntOrNull()
+        val count = returned ?: rows.size
         val total = response.value("TotalMatches").toLongOrNull()
         val end = offset.toLong() + count
         val more = if (total == null) count >= PAGE_SIZE else end < total
         val next = if (rows.isNotEmpty() && count > 0 && more && end <= Int.MAX_VALUE) end.toInt() else null
-        return DlnaPage(items, next)
+        // Unsupported resources can also leave items empty. Only trust explicit first-page counts.
+        val serverEmpty = offset == 0 && returned == 0 && total == 0L &&
+            didl?.children.isNullOrEmpty() && (didl != null || result.children.isEmpty())
+        return DlnaPage(items, next, serverEmpty)
     }
 
     private val mediaExtensions = setOf("mp3", "aac", "flac", "m4a", "wav", "ogg", "opus", "wma",

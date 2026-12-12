@@ -66,6 +66,7 @@ class NetworkPlaybackTest {
             openRow("Local clip")
             playing()
             assertTrue(server.requests.containsAll(listOf("0", "movies", "/night.webm")))
+            server.assertControlRequests()
             ui.runOnIdle { ui.activity.onBackPressedDispatcher.onBackPressed() }
             ui.onNodeWithText("Local clip").assertIsDisplayed()
             if (tv) ui.onNodeWithText("Local clip").assertIsFocused()
@@ -91,10 +92,60 @@ class NetworkPlaybackTest {
         }
     }
 
+    private enum class Page { CLIP, EMPTY, JPEG }
+
+    private fun openRecordings(server: Fixture, page: Page) {
+        server.recordings = page
+        ui.runOnIdle { library.search(server.base + "/device.xml") }
+        openRow("Test library")
+        openRow("Recordings")
+    }
+
+    private fun awaitDisplayed(text: String) {
+        ui.waitUntil(8_000) {
+            ui.runOnUiThread { !library.busy } &&
+                ui.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+        }
+        ui.onNodeWithText(text).assertIsDisplayed()
+    }
+
+    @Test fun emptyRecordingsRefreshShowsNewClip() {
+        server().use { server ->
+            openRecordings(server, Page.EMPTY)
+            val message = "The server reports this folder is empty. Check its indexed folders and sharing settings."
+            awaitDisplayed(message)
+            ui.onNodeWithText("Refresh").assertIsDisplayed().assertIsEnabled()
+            ui.onNodeWithText("Local clip").assertDoesNotExist()
+            val previous = server.requests.count { it == "movies" }
+            assertTrue("Expected initial Recordings browse", previous > 0)
+            server.recordings = Page.CLIP
+            openRow("Refresh")
+            awaitDisplayed("Local clip")
+            ui.onNodeWithText(message).assertDoesNotExist()
+            if (tv) ui.onNodeWithText("Local clip").assertIsFocused()
+            ui.runOnIdle { ui.activity.onBackPressedDispatcher.onBackPressed() }
+            ui.onNodeWithText("Recordings").assertIsDisplayed()
+            assertTrue("Refresh must browse Recordings again", server.requests.count { it == "movies" } > previous)
+            server.assertControlRequests()
+        }
+    }
+
+    @Test fun jpegOnlyRecordingsHasNoRefresh() {
+        server().use { server ->
+            openRecordings(server, Page.JPEG)
+            awaitDisplayed("No playable media on this page.")
+            ui.onNodeWithText("Refresh").assertDoesNotExist()
+            server.assertControlRequests()
+        }
+    }
+
     private class Fixture(private val clip: ByteArray) : Closeable {
         private val socket = ServerSocket(0, 5, InetAddress.getByName("127.0.0.1"))
         val base = "http://127.0.0.1:${socket.localPort}"
         val requests = CopyOnWriteArrayList<String>()
+        @Volatile var recordings = Page.CLIP
+        private data class Control(val target: String, val valid: Boolean, val close: Boolean)
+        private val controls = CopyOnWriteArrayList<Control>()
         private val service = "urn:schemas-upnp-org:service:ContentDirectory:1"
         private val worker = thread(isDaemon = true) {
             while (!socket.isClosed) {
@@ -103,6 +154,17 @@ class NetworkPlaybackTest {
                 } catch (_: IOException) {
                     // A seek or closing playback may cancel a response in flight.
                 }
+            }
+        }
+
+        // Assert on the instrumentation thread, including repeat browses after Refresh.
+        fun assertControlRequests() {
+            val seen = controls.toList()
+            assertTrue("Missing descriptor, root or folder request",
+                seen.map { it.target }.containsAll(listOf("descriptor", "0", "movies")))
+            for (request in seen) {
+                assertTrue("Expected descriptor GET or SOAP Browse POST for ${request.target}", request.valid)
+                assertTrue("Missing Connection: close for ${request.target}", request.close)
             }
         }
 
@@ -115,30 +177,43 @@ class NetworkPlaybackTest {
         private fun respond(connection: Socket) {
             connection.soTimeout = 2000
             val input = connection.getInputStream().bufferedReader(Charsets.US_ASCII)
-            val path = input.readLine()?.split(' ')?.getOrNull(1) ?: return
+            val request = input.readLine()?.split(' ') ?: return
+            val method = request.first()
+            val path = request.getOrNull(1) ?: return
             val headers = generateSequence { input.readLine() }.takeWhile { it.isNotEmpty() }
                 .associate { it.substringBefore(':').lowercase() to it.substringAfter(':').trim() }
             val length = headers["content-length"]?.toInt() ?: 0
             val body = buildString { repeat(length) { append(input.read().toChar()) } }
+            val close = headers["connection"].equals("close", ignoreCase = true)
             val data = when (path) {
-                "/device.xml" -> """<root><device><deviceType>urn:schemas-upnp-org:device:MediaServer:1</deviceType>
-                    <friendlyName>Test library</friendlyName><serviceList><service><serviceType>$service</serviceType>
-                    <controlURL>/control</controlURL></service></serviceList></device></root>""".toByteArray()
+                "/device.xml" -> {
+                    controls.add(Control("descriptor", method == "GET", close))
+                    """<root><device><deviceType>urn:schemas-upnp-org:device:MediaServer:1</deviceType>
+                        <friendlyName>Test library</friendlyName><serviceList><service><serviceType>$service</serviceType>
+                        <controlURL>/control</controlURL></service></serviceList></device></root>""".toByteArray()
+                }
                 "/control" -> {
-                    check(headers["soapaction"] == "\"$service#Browse\"")
+                    val browse = method == "POST" && headers["soapaction"] == "\"$service#Browse\""
                     val id = body.substringAfter("<ObjectID>").substringBefore("</ObjectID>")
-                    requests.add(id)
                     val row = when (id) {
                         "0" -> """<container id="movies"><dc:title>Recordings</dc:title></container>"""
-                        "movies" -> """<item id="v"><dc:title>Local clip</dc:title>
-                            <res protocolInfo="http-get:*:video/webm:*">$base/night.webm</res></item>"""
+                        "movies" -> when (recordings) {
+                            Page.EMPTY -> ""
+                            Page.JPEG -> """<item id="p"><dc:title>Photo</dc:title>
+                                <res protocolInfo="http-get:*:image/jpeg:*">$base/photo.jpg</res></item>"""
+                            Page.CLIP -> """<item id="v"><dc:title>Local clip</dc:title>
+                                <res protocolInfo="http-get:*:video/webm:*">$base/night.webm</res></item>"""
+                        }
                         else -> error("Unknown container")
                     }
+                    controls.add(Control(id, browse && "<StartingIndex>0</StartingIndex>" in body, close))
+                    requests.add(id)
+                    val count = if (row.isEmpty()) 0 else 1
                     val result = """<DIDL-Lite xmlns:dc="http://purl.org/dc/elements/1.1/">$row</DIDL-Lite>"""
                         .replace("<", "&lt;").replace(">", "&gt;")
                     """<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body>
-                        <u:BrowseResponse xmlns:u="$service"><Result>$result</Result><NumberReturned>1</NumberReturned>
-                        <TotalMatches>1</TotalMatches></u:BrowseResponse></s:Body></s:Envelope>""".toByteArray()
+                        <u:BrowseResponse xmlns:u="$service"><Result>$result</Result><NumberReturned>$count</NumberReturned>
+                        <TotalMatches>$count</TotalMatches></u:BrowseResponse></s:Body></s:Envelope>""".toByteArray()
                 }
                 "/night.webm" -> { requests.add(path); clip }
                 else -> return

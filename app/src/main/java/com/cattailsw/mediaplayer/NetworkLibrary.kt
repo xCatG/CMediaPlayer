@@ -17,7 +17,8 @@ data class Directory(
     val servers: List<DlnaServer> = emptyList(),
     val items: List<DlnaItem> = emptyList(),
     val next: Int? = null,
-    val selected: Int = 0
+    val selected: Int = 0,
+    val serverEmpty: Boolean = false
 )
 
 internal sealed interface NetworkAction {
@@ -86,7 +87,8 @@ class NetworkLibrary(app: Application) : AndroidViewModel(app) {
             val result = client.browse(server, folder.id, folder.next ?: 0)
             val items = folder.items + result.items
             val selected = folder.items.size.coerceAtMost((items.size - 1).coerceAtLeast(0))
-            folder.copy(items = items, next = result.nextOffset, selected = selected)
+            folder.copy(items = items, next = result.nextOffset, selected = selected,
+                serverEmpty = result.serverEmpty)
         }
     }
 

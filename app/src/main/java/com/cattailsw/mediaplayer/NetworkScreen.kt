@@ -218,15 +218,22 @@ private fun DirectoryScreen(page: Directory, library: NetworkLibrary, discover: 
                         val message = library.error ?: when {
                             count > 0 -> ""
                             server == null -> "No servers found. Enable DLNA on your PC or NAS and connect to the same network."
+                            page.serverEmpty -> "The server reports this folder is empty. Check its indexed folders and sharing settings."
                             else -> "No playable media on this page."
                         }
                         Column(Modifier.padding(10.dp)) {
                             if (message.isNotEmpty()) Text(message, color = Mist)
                             if (server == null) TextButton(discover, Modifier.focusRing()) { Text("Search again") }
-                            else if (library.error != null || page.next != null) {
-                                TextButton({ library.browse(page) }, Modifier.focusRing()) {
-                                    Text(if (library.error != null) "Retry" else "Load more")
+                            else if (library.error != null || page.next != null || page.serverEmpty) {
+                                val action = when {
+                                    library.error != null -> "Retry"
+                                    page.next != null -> "Load more"
+                                    else -> "Refresh"
                                 }
+                                TextButton({ library.browse(page) }, Modifier.focusRequester(button).focusRing()) {
+                                    Text(action)
+                                }
+                                if (tv && count == 0) TvFocus(button)
                             }
                         }
                     }

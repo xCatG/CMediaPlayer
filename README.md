@@ -20,6 +20,8 @@ On Google TV or Android TV, launch **CMediaPlayer** and press OK on **Media serv
 2. Connect the player and server to the same trusted network. Pick the server, open folders and select a video. **Load more** asks for the next page. Back returns to the same folder and selection. The TV streams the media without needing a file transfer.
 3. If the server is missing, check indexing, server access rules and guest network isolation, then choose **Search again**. **Add server** accepts the full UPnP device description XML URL with the server’s private IPv4 address. The NAS management page and a Windows share path won’t work here. Use **Open URL** for a direct HTTP, HTTPS or HLS media link instead.
 
+**Empty folders**. If the server reports zero entries, check which folders the server indexes for video and which ones it shares with DLNA clients. On Synology, open **Control Panel → Indexing Service → Media Indexing → Indexed Folder**. When indexing is complete choose **Refresh** in the player. A folder with only unsupported media instead shows “No playable media on this page.” Choose **Load more** if the server offers another page.
+
 Discovery uses an IPv4 SSDP MediaServer search, followed by UPnP ContentDirectory browsing. Discovery checks the private IPv4 sender. The control and advertised media URLs must match the description host. Playback redirects and playlist resources can use other hosts. Different ports are supported. It filters images and unsupported resource types. Servers requiring sign-in, hostname aliases, SMB, casting and transcoding are outside this version. The server and the Android decoder determine which formats and seeks work. Avoid sharing sensitive folders over DLNA or exposing the service to the internet.
 
 ## Playback controls

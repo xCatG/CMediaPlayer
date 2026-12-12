@@ -2,6 +2,7 @@ package com.cattailsw.mediaplayer
 
 import java.io.IOException
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -125,6 +126,20 @@ class DlnaClientTest {
         assertEquals(DlnaPage(emptyList(), 1), DlnaWire.page(device, filtered, 0))
         assertNull(DlnaWire.page(device, filtered, Int.MAX_VALUE).nextOffset)
         assertNull(DlnaWire.page(device, soap("", counts), 0).nextOffset)
+    }
+
+    @Test fun onlyExplicitZeroCountsOnAnEmptyFirstPageMeanEmptyFolder() {
+        val zero = "<NumberReturned>0</NumberReturned><TotalMatches>0</TotalMatches>"
+        val empty = soap(escape(didl("")), zero)
+        assertTrue(DlnaWire.page(device, empty, 0).serverEmpty)
+        assertTrue(DlnaWire.page(device, soap("", zero), 0).serverEmpty)
+        assertFalse(DlnaWire.page(device, empty, 64).serverEmpty)
+        assertFalse(DlnaWire.page(device, soap(""), 0).serverEmpty)
+        val photo = didl("""<item id="thumb"><res>/cover.jpg</res></item>""")
+        assertFalse(DlnaWire.page(device, soap(photo, zero), 0).serverEmpty)
+        assertFalse(DlnaWire.page(device, soap("<unknown/>", zero), 0).serverEmpty)
+        val conflicting = "<NumberReturned>0</NumberReturned><TotalMatches>1</TotalMatches>"
+        assertFalse(DlnaWire.page(device, soap("", conflicting), 0).serverEmpty)
     }
 
     @Test fun rejectsDeclarationsInDeviceXmlAndInsideEscapedDidl() {
