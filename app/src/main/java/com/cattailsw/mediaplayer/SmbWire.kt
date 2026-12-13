@@ -18,7 +18,7 @@ import java.net.InetSocketAddress
 import java.net.Socket
 import java.util.concurrent.TimeUnit
 
-internal class SmbFailure(message: String) : IOException(message)
+internal class SmbFailure(message: String, val detail: String? = null) : IOException(message)
 
 internal fun smbFailure(error: Exception): SmbFailure {
     if (error is SmbFailure) return error
@@ -29,7 +29,7 @@ internal fun smbFailure(error: Exception): SmbFailure {
         NtStatus.STATUS_BAD_NETWORK_NAME -> "Share not found. Check the shared folder name."
         NtStatus.STATUS_OBJECT_NAME_NOT_FOUND, NtStatus.STATUS_OBJECT_PATH_NOT_FOUND -> "Folder or file not found."
         else -> "Couldn’t open the share. Check the address, network and SMB 2 or 3 settings."
-    })
+    }, Diagnostics.network(error))
 }
 
 internal fun privateSmbAddress(ip: InetAddress): Boolean {

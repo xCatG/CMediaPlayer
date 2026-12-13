@@ -88,7 +88,8 @@ internal class SmbBrowser(app: Application) : AndroidViewModel(app) {
                 throw cancelled
             } catch (failure: Exception) {
                 if (link !== request) return@launch
-                error = smbFailure(failure).message
+                val issue = smbFailure(failure)
+                error = issue.message.orEmpty() + (issue.detail?.let { "\nSMB · $it" } ?: "")
                 if (page == null) forgetLogin()
             } finally {
                 if (link === request) {

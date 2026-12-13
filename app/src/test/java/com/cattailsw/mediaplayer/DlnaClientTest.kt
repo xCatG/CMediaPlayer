@@ -14,6 +14,16 @@ class DlnaClientTest {
     private val device = DlnaWire.endpoint("http://$host:8200/upnp/device.xml")
     private val serverType = "urn:schemas-upnp-org:device:MediaServer:1"
 
+    @Test fun discoveryDistinguishesNoAdvertisementsFromFailedDescriptions() {
+        val failed = Result.failure<DlnaServer>(DlnaFailure("HTTP 403"))
+        val server = DlnaServer("Test", "http://$host/control", service)
+        val ok = Result.success(server)
+        assertTrue(describedServers(emptyList()).isEmpty())
+        assertEquals(listOf(server), describedServers(listOf(failed, ok, ok)))
+        val error = assertThrows(DlnaFailure::class.java) { describedServers(listOf(failed, failed)) }
+        assertEquals("HTTP 403", error.detail)
+    }
+
     private fun description(control: String, base: String = "") = """
         <d:root xmlns:d="urn:schemas-upnp-org:device-1-0">$base
           <d:device><d:deviceType>$serverType</d:deviceType><d:friendlyName>NAS &amp; TV</d:friendlyName>

@@ -35,7 +35,11 @@ class SmbFixtureTest {
                 SmbLink(login).use { it.list(root) }
                 fail("Expected sign-in failure")
             } catch (failure: Exception) {
-                val safe = smbFailure(failure).message.orEmpty()
+                val issue = smbFailure(failure)
+                val detail = issue.detail.orEmpty()
+                assertTrue(detail.contains("STATUS_LOGON_FAILURE") || detail.contains("STATUS_ACCESS_DENIED"))
+                assertFalse(detail.contains("viewer") || detail.contains(password()))
+                val safe = issue.message.orEmpty()
                 assertFalse(safe.contains("viewer"))
                 assertFalse(safe.contains(password()))
                 assertTrue(safe.contains("Sign-in") || safe.contains("denied"))

@@ -30,6 +30,11 @@ internal fun MediaInfoDialog(player: ExoPlayer, probe: MediaProbe, dismiss: () -
             value = probe.snapshot(player)
         }
     }
+    InfoDialog("Media info", sections, dismiss)
+}
+
+@Composable
+internal fun InfoDialog(title: String, sections: List<InfoSection>, dismiss: () -> Unit) {
     val close = remember { FocusRequester() }
     val scroll = rememberScrollState()
     val scope = rememberCoroutineScope()
@@ -54,7 +59,7 @@ internal fun MediaInfoDialog(player: ExoPlayer, probe: MediaProbe, dismiss: () -
                 Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Symbol(Glyph.Info, Mint, Modifier.size(22.dp))
-                    Text("Media info", Modifier.weight(1f).padding(start = 10.dp),
+                    Text(title, Modifier.weight(1f).padding(start = 10.dp),
                         style = MaterialTheme.typography.titleLarge, color = Paper)
                     TextButton(dismiss, Modifier.focusRequester(close).focusRing()) { Text("Close") }
                 }

@@ -49,6 +49,17 @@ data class DlnaPage(
     val serverEmpty: Boolean = false
 )
 
+internal class DlnaFailure(val detail: String?) : IOException("DLNA server unavailable or invalid response")
+
+private fun dlnaFailure(error: Exception) = error as? DlnaFailure ?: DlnaFailure(Diagnostics.network(error))
+
+// Keep working peers even when other advertised descriptions are stale.
+internal fun describedServers(results: List<Result<DlnaServer>>): List<DlnaServer> {
+    val servers = results.mapNotNull { it.getOrNull() }.distinctBy { it.controlUrl }
+    if (servers.isEmpty()) results.firstOrNull()?.exceptionOrNull()?.let { throw it }
+    return servers
+}
+
 class DlnaClient(private val client: OkHttpClient) {
     private val http = client.newBuilder()
         // Do not borrow an idle connection from Media3 on the same server.
@@ -89,15 +100,16 @@ class DlnaClient(private val client: OkHttpClient) {
             }
         }
         coroutineScope {
-            locations.map { url ->
+            val descriptions = locations.map { url ->
                 async {
                     try {
-                        describe(url.toString())
-                    } catch (_: IOException) {
-                        null // One stale advertisement must not hide the other servers.
+                        Result.success(describe(url.toString()))
+                    } catch (error: IOException) {
+                        Result.failure(error)
                     }
                 }
-            }.awaitAll().filterNotNull().distinctBy { it.controlUrl }
+            }.awaitAll()
+            describedServers(descriptions)
         }
     }
 
@@ -122,9 +134,9 @@ class DlnaClient(private val client: OkHttpClient) {
             block()
         } catch (e: CancellationException) {
             throw e
-        } catch (_: Exception) {
+        } catch (error: Exception) {
             currentCoroutineContext().ensureActive()
-            throw IOException("DLNA server unavailable or invalid response")
+            throw dlnaFailure(error)
         }
     }
 
@@ -135,19 +147,20 @@ class DlnaClient(private val client: OkHttpClient) {
         cont.invokeOnCancellation { call.cancel() }
         call.enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) {
-                cont.resumeWithException(IOException("DLNA request failed"))
+                cont.resumeWithException(dlnaFailure(e))
             }
 
             override fun onResponse(call: Call, response: Response) {
                 val xml = try {
                     response.use {
-                        require(it.isSuccessful && it.body.contentLength() <= limit)
+                        if (!it.isSuccessful) throw DlnaFailure(Diagnostics.network(status = it.code))
+                        require(it.body.contentLength() <= limit)
                         val source = it.body.source()
                         require(!source.request(limit + 1)) // Includes chunked and decompressed bodies.
                         source.readUtf8()
                     }
-                } catch (_: Exception) {
-                    cont.resumeWithException(IOException("Invalid DLNA response"))
+                } catch (error: Exception) {
+                    cont.resumeWithException(dlnaFailure(error))
                     return
                 }
                 cont.resume(xml)

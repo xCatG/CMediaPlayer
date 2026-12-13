@@ -68,10 +68,13 @@ fun ExoPlayerScreen(
         current.addListener(listener)
         onDispose { current.removeListener(listener) }
     }
-    LaunchedEffect(editing, current, view) {
+    LaunchedEffect(editing, current, view, playback.problem) {
         view?.let {
-            if (editing) it.hideController()
-            else if (tv) {
+            if (editing || playback.problem != null) {
+                it.hideController()
+                focusOptions = false
+                restoreInfoFocus = false
+            } else if (tv) {
                 it.showController()
                 it.focusTransport()
             }
@@ -83,8 +86,8 @@ fun ExoPlayerScreen(
             restoreInfoFocus = false
         }
     }
-    LaunchedEffect(focusOptions, controls) {
-        if (focusOptions && controls && !editing) {
+    LaunchedEffect(focusOptions, controls, playback.problem) {
+        if (focusOptions && controls && !editing && playback.problem == null) {
             options.requestFocus()
             focusOptions = false
         }
@@ -117,7 +120,7 @@ fun ExoPlayerScreen(
                         controllerShowTimeoutMs = 3000
                         setControllerVisibilityListener(PlayerView.ControllerVisibilityListener {
                             controls = it == View.VISIBLE
-                            if (!controls && tv && !this.editing) requestFocus()
+                            if (!controls && tv && !this.editing && playback.problem == null) requestFocus()
                         })
                     }
                 },
@@ -160,18 +163,16 @@ fun ExoPlayerScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center) {
                     Text("Unable to play this media", style = MaterialTheme.typography.titleMedium)
-                    Text(when (problem) {
-                        "IO NO PERMISSION" -> "Open this file from a picker that grants read access."
-                        "IO FILE NOT FOUND" -> "The file could not be found."
-                        "IO NETWORK CONNECTION FAILED" -> "Check your connection and try again."
-                        else -> problem
-                    }, color = Mist, style = MaterialTheme.typography.bodySmall)
+                    Text(problem, color = Mist, style = MaterialTheme.typography.bodySmall)
+                    val retry = remember { FocusRequester() }
                     Row {
                         TextButton(onExit, Modifier.focusRing()) { Text("Back") }
                         TextButton({
                             playback.media?.let { playback.open(it, picture, direct = playback.directOnly) }
-                        }) { Text("Try again") }
+                        }, Modifier.focusRequester(retry).focusRing()) { Text("Try again") }
+                        Diagnostics.DetailsButton(playback.problemDetails)
                     }
+                    if (tv) TvFocus(retry)
                 }
             } else if ((controls || speedMenu || infoOpen) && !editing) {
                 Row(Modifier.align(Alignment.TopCenter).fillMaxWidth().background(
@@ -211,7 +212,7 @@ fun ExoPlayerScreen(
                 }
             }
         }
-        if (speedMenu) {
+        if (speedMenu && playback.problem == null) {
             SpeedDialog(speed, onSelect = { rate ->
                 if (current.isCommandAvailable(Player.COMMAND_SET_SPEED_AND_PITCH)) {
                     current.setPlaybackSpeed(rate)

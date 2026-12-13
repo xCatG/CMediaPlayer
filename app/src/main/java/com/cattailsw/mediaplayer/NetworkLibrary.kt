@@ -40,7 +40,7 @@ class NetworkLibrary(app: Application) : AndroidViewModel(app) {
     var error by mutableStateOf<String?>(null)
         private set
 
-    private fun load(initial: Directory, fetch: suspend () -> Directory) {
+    private fun load(initial: Directory, stage: String, fetch: suspend () -> Directory) {
         work?.cancel()
         page = initial
         busy = true
@@ -50,8 +50,10 @@ class NetworkLibrary(app: Application) : AndroidViewModel(app) {
                 page = fetch()
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
-                error = "Couldn’t reach the server. Check your network and sharing settings."
+            } catch (failure: Exception) {
+                val detail = (failure as? DlnaFailure)?.detail ?: Diagnostics.network(failure)
+                error = "Couldn’t reach the server. Check your network and sharing settings." +
+                    (detail?.let { "\n$stage · $it" } ?: "")
             } finally {
                 if (coroutineContext[Job]?.isCancelled != true) busy = false
             }
@@ -61,7 +63,7 @@ class NetworkLibrary(app: Application) : AndroidViewModel(app) {
     fun search(location: String? = null) {
         trail.clear()
         val root = Directory("Media servers")
-        load(root) {
+        load(root, if (location != null) "DLNA description" else "DLNA discovery") {
             val servers = if (location != null) listOf(client.describe(location)) else {
                 // The Wi-Fi multicast filter is opened only for an explicit discovery request.
                 val wifi = getApplication<Application>().getSystemService(WifiManager::class.java)
@@ -84,7 +86,7 @@ class NetworkLibrary(app: Application) : AndroidViewModel(app) {
 
     fun browse(folder: Directory) {
         val server = folder.server ?: return
-        load(folder) {
+        load(folder, "DLNA browse") {
             val result = client.browse(server, folder.id, folder.next ?: 0)
             val items = folder.items + result.items
             val selected = folder.items.size.coerceAtMost((items.size - 1).coerceAtLeast(0))

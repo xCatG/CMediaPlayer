@@ -54,6 +54,12 @@ The panel updates during playback and leaves pause, speed and position alone. **
 
 Track rates come from the player. The **≈** symbol marks the overall average calculated from file size and duration, including container overhead. **Server bitrate** comes from the selected DLNA resource. A server can send a different version of the file. Adaptive variant rates can include audio and video together. Playlist and segment lengths are excluded. Opening the panel makes no additional server request.
 
+### When playback fails
+
+**Try again** opens a fresh player. In a debug build, select **Details** on the error screen. On TV press Right from **Try again**, then OK. Use Up and Down to scroll and Back to close. The report includes the source type, position, Media3 error code, and available decoder, input format, HTTP or SMB details. When an automatic decoder or picture fallback also fails, the earlier attempt is included. DLNA and SMB browsing errors show a short technical line in place.
+
+Release builds show the short explanation and recovery controls. The build variant determines this behavior, regardless of the signing key. Diagnostic reports use structured fields and omit links, filenames, accounts, request headers, response bodies and exception messages.
+
 ## Picture modes
 
 | Mode | Appearance |
@@ -93,6 +99,12 @@ The debug APK is in `app/build/outputs/apk/debug/app-debug.apk`. Release APKs ar
 ```
 
 The optional `-Resizable` switch selects 1920×1200 at 240 dpi, then 1080×2400 with the default density. It requires an AVD that supports those display modes and leaves the emulator at phone size. Omit the switch to test an emulator's current configuration. The script builds both variants, runs lint and JVM tests, installs the debug app and test APK only on the specified emulator, and checks the video surface using PixelCopy. See `app/build/reports/emulator` for instrumented results.
+
+To check the error UI of an already installed test build, run the following on a disposable emulator. Choose `-Variant release` for a locally signed, minified release test copy. The script serves HTTP 403 responses on the host loopback address, waits through automatic retries and verifies which controls appear. It does not install an APK.
+
+```powershell
+.\tools\check-error-ui.ps1 -Serial emulator-5584 -AvdName Example_Resizable -Variant debug
+```
 
 ### TV checks and Play preparation
 

@@ -37,6 +37,9 @@ class ExoHolderVM(app: Application) : AndroidViewModel(app) {
         private set
     var player by mutableStateOf<ExoPlayer?>(null)
         private set
+    internal var problemDetails: List<InfoSection> = emptyList()
+        private set
+    private var priorAttempts: List<InfoSection> = emptyList()
     var problem by mutableStateOf<String?>(null)
         private set
     var directOnly by mutableStateOf(false)
@@ -75,17 +78,23 @@ class ExoHolderVM(app: Application) : AndroidViewModel(app) {
             val retryDecoder = failedVideoDecoder == null && failed != null &&
                 error.errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED &&
                 format?.sampleMimeType?.startsWith("video/") == true && format.drmInitData == null
+            val report = Diagnostics.playback(item, error, current.currentPosition)
             if (skipEffect || retryDecoder) {
+                val history = report.mapIndexed { index, section ->
+                    if (index == 0) section.copy(heading = "Previous attempt") else section
+                } + priorAttempts
                 // Wait for the current listener dispatch to finish before releasing the player.
                 val position = current.currentPosition
                 main.post {
                     if (player === current) {
                         open(item, effect?.picture ?: Picture(), position, shouldPlay,
                             direct = directOnly || skipEffect, excludeDecoder = failedVideoDecoder ?: failed)
+                        priorAttempts = history
                     }
                 }
             } else {
-                problem = error.errorCodeName.removePrefix("ERROR_CODE_").replace('_', ' ')
+                problemDetails = report + priorAttempts
+                problem = playbackMessage(error.errorCode)
             }
         }
     }
@@ -170,6 +179,8 @@ class ExoHolderVM(app: Application) : AndroidViewModel(app) {
         player = null
         probe = null
         media = null
+        problemDetails = emptyList()
+        priorAttempts = emptyList()
         problem = null
         playing = false
         effect = null
@@ -180,4 +191,20 @@ class ExoHolderVM(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() = close()
+}
+
+private fun playbackMessage(code: Int): String = when (code) {
+    PlaybackException.ERROR_CODE_IO_NO_PERMISSION -> "Open this file from a picker that grants read access."
+    PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND -> "The file could not be found."
+    PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED -> "Check your connection and try again."
+    PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT -> "The server took too long to respond."
+    PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> "The server couldn’t provide this media."
+    PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
+    PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED -> "The device couldn’t start a decoder for this media."
+    PlaybackException.ERROR_CODE_DECODING_FAILED -> "The device couldn’t decode this media."
+    PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES,
+    PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
+    PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED -> "This device doesn’t support the media format."
+    PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED -> "The media appears to be damaged or incomplete."
+    else -> "Check the file or stream and try again."
 }
