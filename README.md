@@ -58,6 +58,8 @@ Track rates come from the player. The **≈** symbol marks the overall average c
 
 ### When playback fails
 
+If only the sound or picture can play, **Audio only** or **Video only** explains which decoder is unavailable. Open **Media info** to see the reason again. On devices without an MPEG-2 video decoder, for example, the audio can continue while the message stays on screen. If playback stops later, the error screen shows the separate cause when known.
+
 **Try again** opens a fresh player. In a debug build, select **Details** on the error screen. On TV press Right from **Try again**, then OK. Use Up and Down to scroll and Back to close. The report includes the source type, position, Media3 error code, and available decoder, input format, HTTP or SMB details. When an automatic decoder or picture fallback also fails, the earlier attempt is included. DLNA and SMB browsing errors show a short technical line in place.
 
 Release builds show the short explanation and recovery controls. The build variant determines this behavior, regardless of the signing key. Diagnostic reports use structured fields and omit links, filenames, accounts, request headers, response bodies and exception messages.

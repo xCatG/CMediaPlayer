@@ -96,6 +96,8 @@ internal class MediaProbe(private val item: Playback) : AnalyticsListener {
         return buildList {
             add(section("Media") {
                 row("Source", sourceLabel)
+                val notice = codecNotice(player.currentTracks, player.trackSelectionParameters.disabledTrackTypes)
+                if (notice != null) row(notice.title, notice.message)
                 if (type == C.CONTENT_TYPE_HLS && item.dlna != null) row("Stream", "HLS")
                 row("Container", containerName(video?.containerMimeType ?: audio?.containerMimeType))
                 row("Duration", if (live) "Live" else MediaInfoText.duration(duration))
@@ -178,28 +180,7 @@ private class InfoRows {
 
     fun codec(format: Format) {
         val mime = format.sampleMimeType
-        val name = when (mime) {
-            "video/avc" -> "H.264 / AVC"
-            "video/hevc" -> "H.265 / HEVC"
-            "video/dolby-vision" -> "Dolby Vision"
-            "video/x-vnd.on2.vp8" -> "VP8"
-            "video/x-vnd.on2.vp9" -> "VP9"
-            "video/av01" -> "AV1"
-            "video/mp4v-es" -> "MPEG-4 Visual"
-            "audio/mp4a-latm" -> "AAC"
-            "audio/mpeg" -> "MP3"
-            "audio/ac3" -> "Dolby Digital"
-            "audio/eac3" -> "Dolby Digital Plus"
-            "audio/opus" -> "Opus"
-            "audio/vorbis" -> "Vorbis"
-            "audio/flac" -> "FLAC"
-            "audio/raw" -> "PCM"
-            "application/x-subrip" -> "SubRip"
-            "text/vtt" -> "WebVTT"
-            "application/x-quicktime-tx3g" -> "Timed text (tx3g)"
-            "application/x-media3-cues" -> "Text cues"
-            else -> mime
-        }
+        val name = codecName(mime) ?: mime
         row("Codec", name)
         row("Codec ID", format.codecs?.takeIf { it != name })
     }

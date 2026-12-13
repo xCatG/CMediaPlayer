@@ -1,6 +1,7 @@
 package com.cattailsw.mediaplayer
 
 import android.content.res.Configuration
+import android.net.Uri
 import android.os.SystemClock
 import android.view.InputDevice
 import android.view.KeyEvent
@@ -17,7 +18,10 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
+import androidx.media3.common.C
 import androidx.media3.common.Player
+import androidx.media3.datasource.ByteArrayDataSource
+import androidx.media3.datasource.DataSource
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.PlayerView
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -84,6 +88,49 @@ class PlaybackTest {
             assertEquals(before, vm.player!!.currentPosition)
             assertFalse(vm.player!!.playWhenReady)
         }
+    }
+
+    @Test fun mpeg2ShowsAnExplanationOnlyWhenThePictureIsMissing() {
+        val bytes = InstrumentationRegistry.getInstrumentation().context.assets
+            .open("mpeg2-aac.ts").use { it.readBytes() }
+        val item = Playback(Uri.parse("asset:///mpeg2-aac.ts"), "Codec test", false, false,
+            source = DataSource.Factory { ByteArrayDataSource(bytes) })
+        ui.runOnIdle { vm.open(item, Picture()) }
+        fun waitForPlayback(ms: Long) {
+            ui.waitUntil(35_000) { ui.runOnUiThread {
+                check(vm.problem == null) { vm.problem.orEmpty() }
+                vm.player!!.isPlaying && vm.player!!.currentPosition > ms
+            } }
+        }
+        waitForPlayback(500)
+        val hasVideo = ui.runOnIdle {
+            val tracks = vm.player!!.currentTracks
+            assertTrue(tracks.isTypeSelected(C.TRACK_TYPE_AUDIO))
+            assertTrue(tracks.groups.any { it.getTrackFormat(0).sampleMimeType == "video/mpeg2" })
+            tracks.isTypeSelected(C.TRACK_TYPE_VIDEO)
+        }
+        val explanation = "This device has no compatible decoder for MPEG-2 video."
+        fun checkBanner() {
+            if (hasVideo) ui.onNodeWithText(explanation).assertDoesNotExist()
+            else {
+                ui.onNodeWithText("Audio only").assertIsDisplayed()
+                ui.onNodeWithText(explanation).assertIsDisplayed()
+            }
+        }
+        checkBanner()
+        waitForPlayback(20_000)
+        checkBanner()
+        ui.runOnIdle {
+            val player = vm.player!!
+            assertTrue(player.audioDecoderCounters!!.apply { ensureUpdated() }.renderedOutputBufferCount > 0)
+            val frames = player.videoDecoderCounters?.apply { ensureUpdated() }?.renderedOutputBufferCount ?: 0
+            assertEquals(hasVideo, frames > 0)
+            val details = vm.probe!!.snapshot(player).flatMap { it.rows }
+            assertEquals(!hasVideo, details.contains("Audio only" to explanation))
+            Log.i("CrtTest", "MPEG-2 position=${player.currentPosition} ms, frames=$frames, audio only=${!hasVideo}")
+            vm.close()
+        }
+        ui.onNodeWithText(explanation).assertDoesNotExist()
     }
 
     @Test fun playbackControls() {

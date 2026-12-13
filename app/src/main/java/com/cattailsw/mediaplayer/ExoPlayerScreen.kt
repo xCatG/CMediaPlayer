@@ -19,8 +19,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.LineBreak
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -40,6 +44,8 @@ fun ExoPlayerScreen(
     editing: Boolean, onEdit: (Boolean) -> Unit, onExit: () -> Unit
 ) {
     val current = playback.player ?: return
+    fun readNotice() = codecNotice(current.currentTracks, current.trackSelectionParameters.disabledTrackTypes)
+    var notice by remember(current) { mutableStateOf(readNotice()) }
     var controls by remember(current) { mutableStateOf(true) }
     var view by remember { mutableStateOf<GesturePlayerView?>(null) }
     var zoom by remember(current) { mutableFloatStateOf(1f) }
@@ -68,6 +74,13 @@ fun ExoPlayerScreen(
                 canChangeSpeed = availableCommands.contains(Player.COMMAND_SET_SPEED_AND_PITCH)
             }
             override fun onVideoSizeChanged(size: VideoSize) { videoSize = size }
+            override fun onEvents(player: Player, events: Player.Events) {
+                // Keep the last confirmed missing track if a separate stream error stops playback.
+                if (player.playerError == null && events.containsAny(
+                        Player.EVENT_TRACKS_CHANGED, Player.EVENT_TRACK_SELECTION_PARAMETERS_CHANGED)) {
+                    notice = readNotice()
+                }
+            }
         }
         listener.onAvailableCommandsChanged(current.availableCommands)
         current.addListener(listener)
@@ -157,6 +170,9 @@ fun ExoPlayerScreen(
                     }
                 }
             )
+            if (playback.problem == null && !editing && feedback == null && playback.benchmark.message == null) {
+                notice?.let { CodecBanner(it, controls) }
+            }
             feedback?.let {
                 Text(it, Modifier.background(Ink.copy(alpha = .88f), MaterialTheme.shapes.medium)
                     .padding(horizontal = 18.dp, vertical = 10.dp), color = Mint,
@@ -168,7 +184,12 @@ fun ExoPlayerScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center) {
                     Text("Unable to play this media", style = MaterialTheme.typography.titleMedium)
-                    Text(problem, color = Mist, style = MaterialTheme.typography.bodySmall)
+                    Text(problem, color = Mist, style = MaterialTheme.typography.bodyMedium,
+                        textAlign = TextAlign.Center)
+                    notice?.takeIf { it.message != problem }?.let {
+                        Text(it.message, Modifier.padding(top = 8.dp), color = Paper,
+                            style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+                    }
                     val retry = remember { FocusRequester() }
                     Row {
                         TextButton(onExit, Modifier.focusRing()) { Text("Back") }
@@ -247,5 +268,32 @@ fun ExoPlayerScreen(
                 modifier = if (side) Modifier.align(Alignment.CenterEnd).width(paneWidth).fillMaxHeight()
                     else Modifier.align(Alignment.BottomCenter).height(paneHeight).fillMaxWidth())
         }
+    }
+}
+
+@Composable
+private fun BoxScope.CodecBanner(notice: CodecNotice, controls: Boolean) {
+    // A video with unsupported sound should remain watchable. Show the explanation
+    // again with the controls. With no picture, keep the message on the empty screen.
+    var firstShow by remember(notice) { mutableStateOf(true) }
+    LaunchedEffect(notice) {
+        if (!notice.noPicture) {
+            kotlinx.coroutines.delay(6_000)
+            firstShow = false
+        }
+    }
+    if (!notice.noPicture && !firstShow && !controls) return
+    val centered = notice.noPicture && !controls
+    Column(Modifier.align(if (centered) Alignment.Center else Alignment.TopCenter)
+        .padding(horizontal = 16.dp, vertical = if (controls) 68.dp else 16.dp)
+        .widthIn(max = 440.dp)
+        .background(Ink.copy(alpha = .94f), MaterialTheme.shapes.medium)
+        .padding(horizontal = 18.dp, vertical = 10.dp)
+        .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+        horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(notice.title, color = Mint, style = MaterialTheme.typography.titleMedium)
+        Text(notice.message, color = Paper,
+            style = MaterialTheme.typography.bodyMedium.copy(lineBreak = LineBreak.Heading),
+            textAlign = TextAlign.Center)
     }
 }

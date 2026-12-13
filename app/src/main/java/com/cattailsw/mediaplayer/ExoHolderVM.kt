@@ -103,7 +103,7 @@ class ExoHolderVM(app: Application) : AndroidViewModel(app) {
                 }
             } else {
                 problemDetails = report + priorAttempts
-                problem = playbackMessage(error.errorCode)
+                problem = playbackMessage(error)
             }
         }
     }
@@ -224,20 +224,4 @@ class ExoHolderVM(app: Application) : AndroidViewModel(app) {
         cast.dispose()
         close()
     }
-}
-
-private fun playbackMessage(code: Int): String = when (code) {
-    PlaybackException.ERROR_CODE_IO_NO_PERMISSION -> "Open this file from a picker that grants read access."
-    PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND -> "The file could not be found."
-    PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED -> "Check your connection and try again."
-    PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT -> "The server took too long to respond."
-    PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> "The server couldn’t provide this media."
-    PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
-    PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED -> "The device couldn’t start a decoder for this media."
-    PlaybackException.ERROR_CODE_DECODING_FAILED -> "The device couldn’t decode this media."
-    PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES,
-    PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
-    PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED -> "This device doesn’t support the media format."
-    PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED -> "The media appears to be damaged or incomplete."
-    else -> "Check the file or stream and try again."
 }
