@@ -22,6 +22,7 @@ import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.datasource.ByteArrayDataSource
 import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSpec
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.PlayerView
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -110,6 +111,12 @@ class PlaybackTest {
             tracks.isTypeSelected(C.TRACK_TYPE_VIDEO)
         }
         val explanation = "This device has no compatible decoder for MPEG-2 video."
+        val benchmarkDirect = hasVideo && ui.activity.tvDevice
+        if (benchmarkDirect) ui.runOnIdle {
+            assertEquals(VideoRoute.DIRECT, vm.videoRoute)
+            vm.startBenchmark()
+            assertTrue(vm.benchmark.running)
+        }
         fun checkBanner() {
             if (hasVideo) ui.onNodeWithText(explanation).assertDoesNotExist()
             else {
@@ -125,12 +132,95 @@ class PlaybackTest {
             assertTrue(player.audioDecoderCounters!!.apply { ensureUpdated() }.renderedOutputBufferCount > 0)
             val frames = player.videoDecoderCounters?.apply { ensureUpdated() }?.renderedOutputBufferCount ?: 0
             assertEquals(hasVideo, frames > 0)
+            if (benchmarkDirect) {
+                val summary = requireNotNull(vm.benchmark.latest).rows.toMap()
+                assertEquals("Direct", summary["Picture"])
+                assertEquals("Local file", summary["Test source"])
+                assertEquals("MPEG-2", summary["Video codec"])
+                assertNotNull(summary["Video decoder"])
+                assertTrue(summary.getValue("Throughput").endsWith(" decoder fps"))
+                assertFalse(summary.containsKey("GL median / p95"))
+                assertFalse(summary.containsKey("Processing"))
+                assertNotNull(summary["Viewport"])
+                assertTrue(summary.getValue("Of those, input drops").toInt() >= 0)
+                assertTrue(summary.getValue("Skips to keyframe").toInt() >= 0)
+            }
             val details = vm.probe!!.snapshot(player).flatMap { it.rows }
             assertEquals(!hasVideo, details.contains("Audio only" to explanation))
             Log.i("CrtTest", "MPEG-2 position=${player.currentPosition} ms, frames=$frames, audio only=${!hasVideo}")
+        }
+        if (ui.activity.tvDevice) {
+            val audio = ui.runOnIdle {
+                vm.player!!.apply {
+                    trackSelectionParameters = trackSelectionParameters.buildUpon()
+                        .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true).build()
+                }
+            }
+            ui.waitUntil(5_000) { ui.runOnUiThread {
+                audio.isPlaying && !audio.currentTracks.isTypeSelected(C.TRACK_TYPE_VIDEO)
+            } }
+            ui.runOnIdle {
+                vm.applyPicture(Picture(CrtMode.FD))
+                assertSame(audio, vm.player)
+                assertNull(vm.pendingRoute)
+            }
+        }
+        ui.runOnIdle {
             vm.close()
         }
         ui.onNodeWithText(explanation).assertDoesNotExist()
+    }
+
+    @Test fun unseekableTvStreamNeedsAnExplicitRestartToChangeRoute() {
+        if (!ui.activity.tvDevice) return
+        val bytes = InstrumentationRegistry.getInstrumentation().context.assets
+            .open("mpeg2-aac.ts").use { it.readBytes() }
+        val item = Playback(Uri.parse("asset:///mpeg2-aac.ts"), "Non-seekable", false, false,
+            source = DataSource.Factory {
+                val data = ByteArrayDataSource(bytes)
+                object : DataSource by data {
+                    override fun open(dataSpec: DataSpec): Long {
+                        data.open(dataSpec)
+                        return C.LENGTH_UNSET.toLong()
+                    }
+                }
+            })
+        ui.runOnIdle { vm.open(item, Picture()) }
+        ui.waitUntil(15_000) { ui.runOnUiThread { vm.playing && vm.player!!.currentPosition > 500 } }
+        ui.runOnIdle {
+            val direct = vm.player!!
+            assertFalse(direct.isCurrentMediaItemSeekable)
+            if (!direct.currentTracks.isTypeSelected(C.TRACK_TYPE_VIDEO)) {
+                vm.applyPicture(Picture(CrtMode.FD))
+                assertSame(direct, vm.player)
+                assertNull(vm.pendingRoute)
+                vm.close()
+                return@runOnIdle
+            }
+            vm.applyPicture(Picture(CrtMode.FD))
+            assertEquals(VideoRoute.EFFECTS, vm.pendingRoute)
+            assertSame(direct, vm.player)
+            vm.applyPicture(Picture())
+            assertNull(vm.pendingRoute)
+            vm.restartForPicture()
+            assertSame(direct, vm.player)
+            vm.applyPicture(Picture(CrtMode.LIVING_ROOM))
+            assertTrue(direct.currentPosition >= 500)
+            vm.restartForPicture()
+            assertNotSame(direct, vm.player)
+            assertNull(vm.pendingRoute)
+            assertEquals(VideoRoute.EFFECTS, vm.videoRoute)
+        }
+        if (ui.runOnIdle { vm.player == null }) return
+        ui.waitUntil(15_000) { ui.runOnUiThread { vm.playing && vm.player!!.currentPosition > 500 } }
+        ui.runOnIdle {
+            val filtered = vm.player
+            vm.applyPicture(Picture())
+            assertSame(filtered, vm.player)
+            assertEquals(VideoRoute.DIRECT, vm.pendingRoute)
+            assertEquals(VideoRoute.EFFECTS, vm.videoRoute)
+            vm.close()
+        }
     }
 
     @Test fun playbackControls() {
@@ -350,6 +440,9 @@ class PlaybackTest {
             val last = runs.getJSONObject(runs.length() - 1)
             assertTrue(last.getLong("elapsedMs") >= 15_000)
             assertTrue(last.getInt("glFrames") > 0)
+            assertEquals(summary["Video codec"], last.getString("videoCodec"))
+            assertTrue(last.getInt("droppedInputBuffers") in 0..last.getInt("decoderDrops"))
+            assertTrue(last.getInt("keyframeSkips") >= 0)
             assertEquals("Built-in demo", last.getString("source"))
             assertFalse(log.contains("Night train") || log.contains("android.resource") || log.contains("://"))
             info()
@@ -379,6 +472,9 @@ class PlaybackTest {
         try {
             ui.onNodeWithText("Picture mode").performClick()
             ready()
+            ui.runOnIdle {
+                assertEquals(if (ui.activity.tvDevice) VideoRoute.DIRECT else VideoRoute.EFFECTS, vm.videoRoute)
+            }
             ui.onNodeWithText("4:3").assertIsSelected()
             // STATE_READY can precede the first buffer on the new SurfaceView. Wait for the
             // post-seek frame, otherwise the baseline can include the old letterbox bars.
@@ -387,7 +483,14 @@ class PlaybackTest {
                 override fun onRenderedFirstFrame() { rendered.countDown() }
             }
             ui.runOnIdle {
-                vm.player!!.run { pause(); addListener(listener); seekTo(5_000) }
+                vm.player!!.run {
+                    pause()
+                    setPlaybackSpeed(1.25f)
+                    trackSelectionParameters = trackSelectionParameters.buildUpon()
+                        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
+                    addListener(listener)
+                    seekTo(5_000)
+                }
             }
             assertTrue(rendered.await(8, TimeUnit.SECONDS))
             ui.runOnIdle { vm.player!!.removeListener(listener) }
@@ -400,7 +503,10 @@ class PlaybackTest {
                 val changed = sample { difference(previous, it) > .5 && difference(original, it) > .5 }
                 ui.runOnIdle {
                     assertEquals(mode, settings.picture.mode)
+                    assertEquals(VideoRoute.EFFECTS, vm.videoRoute)
                     assertFalse(vm.directOnly)
+                    assertEquals(1.25f, vm.player!!.playbackParameters.speed, .001f)
+                    assertTrue(C.TRACK_TYPE_TEXT in vm.player!!.trackSelectionParameters.disabledTrackTypes)
                     assertFalse(vm.player!!.playWhenReady)
                     assertEquals(5_000L, vm.player!!.currentPosition)
                 }
@@ -418,7 +524,11 @@ class PlaybackTest {
                 key(KeyEvent.KEYCODE_DPAD_CENTER)
                 ready()
                 toggle.assertIsOff()
+                toggle.assertIsFocused()
                 ui.runOnIdle {
+                    assertEquals(VideoRoute.DIRECT, vm.videoRoute)
+                    assertEquals(1.25f, vm.player!!.playbackParameters.speed, .001f)
+                    assertTrue(C.TRACK_TYPE_TEXT in vm.player!!.trackSelectionParameters.disabledTrackTypes)
                     val restored = MainViewModel(ui.activity.application)
                     assertFalse(restored.picture.filtered)
                     assertEquals(CrtMode.G200, restored.lastCrt)
@@ -427,9 +537,11 @@ class PlaybackTest {
                 key(KeyEvent.KEYCODE_DPAD_CENTER)
                 ready()
                 toggle.assertIsOn()
+                toggle.assertIsFocused()
                 sample { difference(original, it) > .5 }
                 ui.runOnIdle {
                     assertEquals(CrtMode.G200, settings.picture.mode)
+                    assertEquals(VideoRoute.EFFECTS, vm.videoRoute)
                     assertFalse(vm.player!!.playWhenReady)
                     assertEquals(5_000L, vm.player!!.currentPosition)
                 }

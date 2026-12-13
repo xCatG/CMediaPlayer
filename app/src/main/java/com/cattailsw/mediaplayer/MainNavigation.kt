@@ -48,8 +48,8 @@ internal fun MainNavigation(
         } else if (remote != null) {
             CastRemote(playback.cast, remote, name ?: item.title)
         } else {
-            // A decoder retry replaces the player. Reconnect the surface and all view callbacks.
-            key(playback.player) {
+            // Keep the editor's scroll and D-pad focus when a TV changes the video path.
+            key(item) {
                 ExoPlayerScreen(playback, name ?: item.title, picture, lastCrt, onChange, editing,
                     onEdit = { editing = it }, onExit = { editing = false; onExit() })
             }

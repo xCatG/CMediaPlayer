@@ -8,9 +8,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.edit
+import androidx.media3.common.ColorInfo
 import androidx.media3.common.Format
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
+import androidx.media3.common.util.Size
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DecoderReuseEvaluation
 import androidx.media3.exoplayer.ExoPlayer
@@ -34,10 +36,10 @@ internal class PlaybackBenchmark(context: Context) {
     var latest by mutableStateOf<InfoSection?>(null)
         private set
 
-    fun start(player: ExoPlayer, effect: CrtEffect?, hdr: Boolean, probe: MediaProbe) {
+    fun start(player: ExoPlayer, effect: CrtEffect?, hdr: Boolean, probe: MediaProbe, viewport: Size) {
         if (active != null || !player.isPlaying || player.videoFormat == null) return
         main.removeCallbacks(clear)
-        val run = Run(player, effect, hdr, probe.sourceLabel)
+        val run = Run(player, effect, hdr, probe, viewport)
         active = run
         running = true
         message = "Benchmark · Warming up"
@@ -67,11 +69,13 @@ internal class PlaybackBenchmark(context: Context) {
         main.postDelayed(clear, 5_000L)
     }
 
-    private inner class Run(val player: ExoPlayer, val effect: CrtEffect?, val hdr: Boolean, val source: String) :
+    private inner class Run(val player: ExoPlayer, val effect: CrtEffect?, val hdr: Boolean,
+                           val probe: MediaProbe, bounds: Size) :
         Runnable, Player.Listener {
+        val source = probe.sourceLabel
         val format = requireNotNull(player.videoFormat)
         val working = effect?.workingSize
-        val viewport = effect?.viewport?.takeIf { it.width > 0 }?.let { "${it.width} × ${it.height}" }
+        val viewport = bounds.takeIf { it.width > 0 }?.let { "${it.width} × ${it.height}" }
         val picture = effect?.picture
         val bloom = effect?.bloomActive == true
         val speed = player.playbackParameters.speed
@@ -80,6 +84,10 @@ internal class PlaybackBenchmark(context: Context) {
         var counters = player.videoDecoderCounters
         var rendered = 0
         var dropped = 0
+        var inputDrops = 0
+        var keyframeSkips = 0
+        var decoderName: String? = null
+        var decoderInits = 0
         var bufferingSince: Long? = null
         var bufferingNs = 0L
         var stalls = 0
@@ -141,10 +149,14 @@ internal class PlaybackBenchmark(context: Context) {
             val sample = window
             if (sample == null) {
                 counters = player.videoDecoderCounters
+                decoderName = benchmarkDecoder(probe.videoDecoder)
                 counters?.let {
                     it.ensureUpdated()
+                    decoderInits = it.decoderInitCount
                     rendered = it.renderedOutputBufferCount
                     dropped = it.droppedBufferCount
+                    inputDrops = it.droppedInputBufferCount
+                    keyframeSkips = it.droppedToKeyframeCount
                 }
                 val start = System.nanoTime()
                 window = FrameWindow(start)
@@ -161,10 +173,17 @@ internal class PlaybackBenchmark(context: Context) {
             }
             effect?.meter = null
             updateBuffering(false, now)
-            val decoder = counters?.takeIf { it === player.videoDecoderCounters }
-            decoder?.ensureUpdated()
-            val output = decoder?.let { it.renderedOutputBufferCount - rendered }?.takeIf { it >= 0 }
-            val drops = decoder?.let { it.droppedBufferCount - dropped }?.takeIf { it >= 0 }
+            val decoder = player.videoDecoderCounters?.apply { ensureUpdated() }
+            if (decoder !== counters || decoder?.decoderInitCount?.let { it != decoderInits } == true ||
+                benchmarkDecoder(probe.videoDecoder) != decoderName) {
+                stop()
+                return
+            }
+            val codec = codecName(format.sampleMimeType)
+            val output = decoder?.let { counterDelta(rendered, it.renderedOutputBufferCount) }
+            val drops = decoder?.let { counterDelta(dropped, it.droppedBufferCount) }
+            val inputs = decoder?.let { counterDelta(inputDrops, it.droppedInputBufferCount) }
+            val skips = decoder?.let { counterDelta(keyframeSkips, it.droppedToKeyframeCount) }
             val stats = if (gl) try {
                 sample.finish(now)
             } catch (_: IllegalStateException) {
@@ -173,12 +192,13 @@ internal class PlaybackBenchmark(context: Context) {
             } else null
             val seconds = elapsed / 1e9
             val mode = when {
+                effect == null && ColorInfo.isTransferHdr(format.colorInfo) -> "Direct (HDR input)"
                 hdr -> "HDR passthrough"
                 effect == null -> "Direct"
                 picture?.filtered == true -> picture.mode.title
-                else -> "Original"
+                else -> "Original (GL)"
             }
-            val path = if (tv && picture?.mode?.flat == true && gl)
+            val path = if (tv && picture?.filtered == true && picture.mode.flat && gl)
                 if (bloom) "$mode + bloom" else "$mode (no bloom)" else mode
             val dims = "${format.width} × ${format.height}"
             val sourceRate = format.frameRate.takeIf { it > 0 && it.isFinite() }
@@ -189,6 +209,8 @@ internal class PlaybackBenchmark(context: Context) {
             val rows = buildList {
                 add("Picture" to path)
                 add("Test source" to source)
+                add("Video codec" to (codec ?: "Unknown"))
+                add("Video decoder" to (decoderName ?: "Unavailable"))
                 add("Input" to (dims + (sourceRate?.let { " · ${decimal(it.toDouble())} fps" } ?: "")))
                 processing?.let { add("Processing" to it) }
                 viewport?.let { add("Viewport" to it) }
@@ -200,11 +222,15 @@ internal class PlaybackBenchmark(context: Context) {
                 }
                 add("Decoder output" to (output?.toString() ?: "Unavailable"))
                 add("Decoder drops" to (drops?.toString() ?: "Unavailable"))
+                add("Of those, input drops" to (inputs?.toString() ?: "Unavailable"))
+                add("Skips to keyframe" to (skips?.toString() ?: "Unavailable"))
                 add("Buffering" to "$stalls · $bufferMs ms")
             }
             latest = InfoSection("Last benchmark", rows)
-            // Only fixed labels, numeric counters and preset names. No identifying media data.
+            // No content labels, paths, URIs, raw format strings or unvalidated component names.
             val report = JSONObject().put("atMs", System.currentTimeMillis()).put("picture", path)
+                .put("videoCodec", codec).put("videoDecoder", decoderName)
+                .put("droppedInputBuffers", inputs).put("keyframeSkips", skips)
                 .put("source", source).put("viewport", viewport)
                 .put("input", dims).put("sourceFps", sourceRate).put("processing", processing)
                 .put("speed", speed.toDouble()).put("elapsedMs", elapsed / 1_000_000)
@@ -228,3 +254,11 @@ internal class PlaybackBenchmark(context: Context) {
 
     private fun decimal(v: Double) = String.format(Locale.US, "%.1f", v)
 }
+
+private val decoderComponent = Regex("(?:c2|OMX)\\.[A-Za-z0-9_-]+(?:\\.[A-Za-z0-9_-]+)+")
+
+internal fun benchmarkDecoder(component: String?) =
+    component?.takeIf { it.length <= 128 && decoderComponent.matches(it) }
+
+internal fun counterDelta(before: Int, after: Int): Int? =
+    if (before >= 0 && after >= before) after - before else null

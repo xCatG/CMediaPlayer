@@ -10,6 +10,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -24,6 +25,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.mediacodec.MediaCodecDecoderException
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import kotlin.math.roundToInt
 
 data class Playback(val uri: Uri, val title: String, val external: Boolean, val demo: Boolean,
                     val source: DataSource.Factory? = null, val dlna: DlnaHints? = null,
@@ -53,11 +55,17 @@ class ExoHolderVM(app: Application) : AndroidViewModel(app) {
     private var speed = 1f
     private var failedVideoDecoder: String? = null
     private val main = Handler(Looper.getMainLooper())
+    private val tv = app.tvDevice
+    private var requested = Picture()
     private var effect: CrtEffect? = null
+    private var viewport = Size.ZERO
+    internal val videoRoute get() = if (effect == null) VideoRoute.DIRECT else VideoRoute.EFFECTS
+    internal var pendingRoute by mutableStateOf<VideoRoute?>(null)
+        private set
     internal val benchmark = PlaybackBenchmark(app)
 
     internal fun startBenchmark() {
-        benchmark.start(player ?: return, effect, hdrOutput, probe ?: return)
+        benchmark.start(player ?: return, effect, hdrOutput, probe ?: return, viewport)
     }
     private var stopped = false
     val shouldPlay get() = resume || player?.playWhenReady == true
@@ -73,11 +81,29 @@ class ExoHolderVM(app: Application) : AndroidViewModel(app) {
 
         override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying }
 
+        override fun onEvents(player: Player, events: Player.Events) {
+            if (player !== this@ExoHolderVM.player) return
+            if (effect == null && events.containsAny(Player.EVENT_VIDEO_SIZE_CHANGED,
+                    Player.EVENT_RENDERED_FIRST_FRAME, Player.EVENT_TRACKS_CHANGED)) {
+                // The direct surface has no GL callback. VideoSize already accounts for rotation.
+                val size = player.videoSize
+                if (size.width > 0 && size.height > 0) {
+                    raster = Size((size.width * size.pixelWidthHeightRatio).roundToInt().coerceAtLeast(1),
+                        size.height)
+                }
+            }
+            if (desiredRoute != videoRoute && events.containsAny(
+                    Player.EVENT_TIMELINE_CHANGED, Player.EVENT_PLAYBACK_STATE_CHANGED, Player.EVENT_TRACKS_CHANGED)) {
+                // Never release the player while it is dispatching listener events.
+                main.post { if (this@ExoHolderVM.player === player && desiredRoute != videoRoute) applyPicture(requested) }
+            }
+        }
+
         override fun onPlayerError(error: PlaybackException) {
             benchmark.cancel(silent = true)
             val current = player ?: return
             val item = media ?: return
-            val skipEffect = !directOnly &&
+            val skipEffect = effect != null &&
                 (error.errorCode == PlaybackException.ERROR_CODE_VIDEO_FRAME_PROCESSING_FAILED ||
                     error.errorCode == PlaybackException.ERROR_CODE_VIDEO_FRAME_PROCESSOR_INIT_FAILED)
             // Some codecs initialize successfully, then fail on the first input buffer.
@@ -96,7 +122,7 @@ class ExoHolderVM(app: Application) : AndroidViewModel(app) {
                 val position = current.currentPosition
                 main.post {
                     if (player === current && cast.remote == null) {
-                        open(item, effect?.picture ?: Picture(), position, shouldPlay,
+                        open(item, requested, position, shouldPlay,
                             direct = directOnly || skipEffect, excludeDecoder = failedVideoDecoder ?: failed)
                         priorAttempts = history
                     }
@@ -111,8 +137,10 @@ class ExoHolderVM(app: Application) : AndroidViewModel(app) {
     fun open(item: Playback, picture: Picture, position: Long = 0, play: Boolean = true,
              direct: Boolean = false, excludeDecoder: String? = null) {
         val knownSize = if (media === item) probe?.documentLength else null
+        val tracks = if (media === item) player?.trackSelectionParameters else null
         close()
         media = item
+        requested = picture
         directOnly = direct
         failedVideoDecoder = excludeDecoder
         val app = getApplication<Application>()
@@ -134,6 +162,7 @@ class ExoHolderVM(app: Application) : AndroidViewModel(app) {
             .setHandleAudioBecomingNoisy(true)
             .build()
         player = next
+        if (tracks != null) next.trackSelectionParameters = tracks
         next.setPlaybackSpeed(speed)
         next.addListener(listener)
         next.addAnalyticsListener(info)
@@ -141,10 +170,10 @@ class ExoHolderVM(app: Application) : AndroidViewModel(app) {
         val input = if (item.castId == null) MediaItem.fromUri(item.uri) else
             MediaItem.Builder().setUri(item.uri).setMediaId(item.castId)
                 .setMediaMetadata(androidx.media3.common.MediaMetadata.Builder().setTitle(item.title).build()).build()
-        if (position == androidx.media3.common.C.TIME_UNSET) next.setMediaItem(input)
+        if (position == C.TIME_UNSET) next.setMediaItem(input)
         else next.setMediaItem(input, position.coerceAtLeast(0))
         // Install once before prepare. Each callback is scoped to this player.
-        if (!direct) {
+        if (videoRoute(tv, picture, direct) == VideoRoute.EFFECTS) {
             val crt = CrtEffect(picture,
                 onHdr = { hdr -> main.post {
                     if (player === next && hdrOutput != hdr) {
@@ -164,15 +193,36 @@ class ExoHolderVM(app: Application) : AndroidViewModel(app) {
 
     fun viewport(width: Int, height: Int) {
         val bounds = Size(width, height)
-        if (effect?.viewport != bounds) benchmark.cancel()
+        if (viewport != bounds) benchmark.cancel()
+        viewport = bounds
         effect?.viewport = bounds
     }
 
+    private val desiredRoute get() = videoRoute(tv, requested, directOnly)
+
     fun applyPicture(picture: Picture) {
         val current = player ?: return
+        if (requested != picture) benchmark.cancel()
+        requested = picture
+        // Wait for video before a new route decision. Retain a focused restart button
+        // through transient rebuffering on an already confirmed non-seekable stream.
+        val target = desiredRoute
+        pendingRoute = when {
+            target == videoRoute -> null
+            current.playbackState == Player.STATE_BUFFERING -> pendingRoute
+            current.playbackState != Player.STATE_READY ||
+                !current.currentTracks.isTypeSelected(C.TRACK_TYPE_VIDEO) -> null
+            canSwitchVideoRoute(current.isCurrentMediaItemSeekable, current.isCurrentMediaItemLive,
+                current.isCurrentMediaItemDynamic) -> {
+                changeRoute(current.currentPosition)
+                return
+            }
+            else -> target
+        }
+        // Never silently rewind live or non-seekable streams. An active graph can still
+        // display an unfiltered image until the viewer explicitly restarts the stream.
         val crt = effect ?: return
         if (crt.picture == picture) return
-        benchmark.cancel()
         crt.picture = picture
         if (!current.playWhenReady && current.isCurrentMediaItemSeekable && current.videoFormat != null) {
             // A same-millisecond seek is a no-op in ExoPlayerImplInternal. Seek away
@@ -181,6 +231,24 @@ class ExoHolderVM(app: Application) : AndroidViewModel(app) {
             current.seekTo(if (position > 0) position - 1 else 1)
             current.seekTo(position)
         }
+    }
+
+    internal fun restartForPicture() {
+        val current = player ?: return
+        if (pendingRoute != desiredRoute || !current.currentTracks.isTypeSelected(C.TRACK_TYPE_VIDEO)) return
+        if (canSwitchVideoRoute(current.isCurrentMediaItemSeekable, current.isCurrentMediaItemLive,
+                current.isCurrentMediaItemDynamic)) {
+            applyPicture(requested)
+        } else {
+            changeRoute(C.TIME_UNSET)
+        }
+    }
+
+    private fun changeRoute(position: Long) {
+        val item = media ?: return
+        val history = priorAttempts
+        open(item, requested, position, shouldPlay, excludeDecoder = failedVideoDecoder)
+        priorAttempts = history
     }
 
     internal fun pauseForCast() {
@@ -214,6 +282,8 @@ class ExoHolderVM(app: Application) : AndroidViewModel(app) {
         problem = null
         playing = false
         effect = null
+        viewport = Size.ZERO
+        pendingRoute = null
         raster = Size.ZERO
         hdrOutput = false
         directOnly = false

@@ -18,13 +18,14 @@ internal class MediaProbe(private val item: Playback) : AnalyticsListener {
     private val progressive = type == C.CONTENT_TYPE_OTHER
     @Volatile private var length: Long? = null
     var documentLength: Long? = null
-    private var videoDecoder: String? = null
+    var videoDecoder: String? = null
+        private set
     private var audioDecoder: String? = null
 
     val sourceLabel = when {
         item.demo -> "Built-in demo"
         item.castId != null -> "Cast"
-        item.source != null -> "SMB"
+        item.source != null && item.uri.scheme == "cmedia" && item.uri.host == "smb" -> "SMB"
         item.dlna != null -> "DLNA"
         type == C.CONTENT_TYPE_HLS -> "HLS"
         !progressive -> "Adaptive stream"

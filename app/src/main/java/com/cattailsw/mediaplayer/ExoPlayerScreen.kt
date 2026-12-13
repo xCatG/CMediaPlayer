@@ -46,10 +46,12 @@ fun ExoPlayerScreen(
     val current = playback.player ?: return
     fun readNotice() = codecNotice(current.currentTracks, current.trackSelectionParameters.disabledTrackTypes)
     var notice by remember(current) { mutableStateOf(readNotice()) }
-    var controls by remember(current) { mutableStateOf(true) }
+    // The AndroidView and these callbacks live for the item, including player retries
+    // and TV route switches. Recreating the native view steals focus from the CRT switch.
+    var controls by remember { mutableStateOf(true) }
     var view by remember { mutableStateOf<GesturePlayerView?>(null) }
-    var zoom by remember(current) { mutableFloatStateOf(1f) }
-    var feedback by remember(current) { mutableStateOf<String?>(null) }
+    var zoom by remember { mutableFloatStateOf(1f) }
+    var feedback by remember { mutableStateOf<String?>(null) }
     var speed by remember(current) { mutableFloatStateOf(current.playbackParameters.speed) }
     var infoOpen by remember(current) { mutableStateOf(false) }
     val infoFocus = remember { FocusRequester() }
@@ -148,8 +150,8 @@ fun ExoPlayerScreen(
                     },
                 onRelease = { it.bind(null) },
                 update = { view ->
-                    view.bind(current)
                     view.editing = editing
+                    view.bind(current)
                     view.aspect = ratio ?: when {
                         raster.height > 0 -> raster.width.toFloat() / raster.height
                         videoSize.height > 0 -> videoSize.width * videoSize.pixelWidthHeightRatio / videoSize.height
@@ -265,6 +267,7 @@ fun ExoPlayerScreen(
         }
         if (editing) {
             PicturePanel(picture, lastCrt, onChange, playback.directOnly, playback.hdrOutput, onDone = { onEdit(false) },
+                pendingRoute = playback.pendingRoute, restart = playback::restartForPicture,
                 modifier = if (side) Modifier.align(Alignment.CenterEnd).width(paneWidth).fillMaxHeight()
                     else Modifier.align(Alignment.BottomCenter).height(paneHeight).fillMaxWidth())
         }

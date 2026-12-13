@@ -29,9 +29,10 @@ import com.cattailsw.mediaplayer.ui.theme.Paper
 import kotlin.math.roundToInt
 
 @Composable
-fun PicturePanel(picture: Picture, lastCrt: CrtMode, change: (Picture) -> Unit, directOnly: Boolean, hdrOutput: Boolean,
-                 onDone: () -> Unit, modifier: Modifier) {
+internal fun PicturePanel(picture: Picture, lastCrt: CrtMode, change: (Picture) -> Unit, directOnly: Boolean, hdrOutput: Boolean,
+                 onDone: () -> Unit, modifier: Modifier, pendingRoute: VideoRoute?, restart: () -> Unit) {
     val done = remember { FocusRequester() }
+    val toggle = remember { FocusRequester() }
     val tv = isTelevision()
     if (tv) TvFocus(done)
     Column(modifier.background(Ink).padding(horizontal = 16.dp)) {
@@ -55,11 +56,18 @@ fun PicturePanel(picture: Picture, lastCrt: CrtMode, change: (Picture) -> Unit, 
             Spacer(Modifier.height(14.dp))
             if (hdrOutput) {
                 Text("HDR output uses the original picture. CRT modes are available for SDR.", color = Mist)
+                if (tv && picture.filtered) {
+                    TextButton({
+                        done.requestFocus()
+                        change(picture.copy(mode = CrtMode.ORIGINAL))
+                    }, Modifier.focusRing()) { Text("Turn CRT off") }
+                }
+                if (pendingRoute == VideoRoute.DIRECT) RestartStream(pendingRoute, done, restart)
             } else if (directOnly) {
                 Text("Video effects unavailable. Playing the original picture.", color = Mist)
             } else {
                 if (tv) {
-                    Row(Modifier.fillMaxWidth().focusRing()
+                    Row(Modifier.fillMaxWidth().focusRequester(toggle).focusRing()
                         .toggleable(picture.filtered, role = Role.Switch) { enabled ->
                             change(picture.copy(mode = if (enabled) lastCrt else CrtMode.ORIGINAL))
                         }.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -68,6 +76,7 @@ fun PicturePanel(picture: Picture, lastCrt: CrtMode, change: (Picture) -> Unit, 
                         Text(if (picture.filtered) "On" else "Off", Modifier.padding(end = 12.dp), color = Mist)
                         Switch(checked = picture.filtered, onCheckedChange = null)
                     }
+                    if (pendingRoute != null) RestartStream(pendingRoute, toggle, restart)
                     Spacer(Modifier.height(8.dp))
                 } else if (picture.mode != CrtMode.ORIGINAL) {
                     Adjustment("Strength", picture.strength) { change(picture.copy(strength = it)) }
@@ -100,6 +109,17 @@ fun PicturePanel(picture: Picture, lastCrt: CrtMode, change: (Picture) -> Unit, 
             }
         }
     }
+}
+
+@Composable
+private fun RestartStream(target: VideoRoute, returnFocus: FocusRequester, restart: () -> Unit) {
+    Text(if (target == VideoRoute.DIRECT)
+        "CRT is off. Restart to bypass graphics processing. Your current position will be lost."
+    else "Restart to use CRT on this stream. Your current position will be lost.", color = Mist)
+    TextButton({
+        returnFocus.requestFocus()
+        restart()
+    }, Modifier.focusRing()) { Text("Restart stream") }
 }
 
 @Composable
