@@ -21,6 +21,10 @@
         android:supportsRtl="false"
         android:usesCleartextTraffic="true"
         android:theme="@style/Theme.CMediaPlayer">
+        <meta-data android:name="com.google.android.gms.cast.framework.OPTIONS_PROVIDER_CLASS_NAME"
+            android:value="com.cattailsw.mediaplayer.CastSenderOptions" />
+        <meta-data android:name="com.google.android.gms.cast.tv.RECEIVER_OPTIONS_PROVIDER_CLASS_NAME"
+            android:value="com.cattailsw.mediaplayer.CastTvOptions" />
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -56,6 +60,17 @@
                 <data android:mimeType="application/x-flac"/>
             </intent-filter>
         </activity>
+        <activity-alias
+            android:name=".CastEntry"
+            android:enabled="${castConnectEnabled}"
+            android:exported="true"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="com.google.android.gms.cast.tv.action.LAUNCH" />
+                <action android:name="com.google.android.gms.cast.tv.action.LOAD" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity-alias>
 
     </application>
 

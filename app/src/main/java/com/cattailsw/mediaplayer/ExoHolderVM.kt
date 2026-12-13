@@ -26,10 +26,13 @@ import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 
 data class Playback(val uri: Uri, val title: String, val external: Boolean, val demo: Boolean,
-                    val source: DataSource.Factory? = null, val dlna: DlnaHints? = null)
+                    val source: DataSource.Factory? = null, val dlna: DlnaHints? = null,
+                    val castId: String? = null)
 
 @OptIn(UnstableApi::class)
 class ExoHolderVM(app: Application) : AndroidViewModel(app) {
+    internal val cast by lazy { CastSender(this) }
+    internal var castPlayerChanged: ((ExoPlayer?) -> Unit)? = null
     private val dataSource = DefaultDataSource.Factory(app, OkHttpDataSource.Factory(DIGraph.okHttpClient))
     internal var probe: MediaProbe? = null
         private set
@@ -86,7 +89,7 @@ class ExoHolderVM(app: Application) : AndroidViewModel(app) {
                 // Wait for the current listener dispatch to finish before releasing the player.
                 val position = current.currentPosition
                 main.post {
-                    if (player === current) {
+                    if (player === current && cast.remote == null) {
                         open(item, effect?.picture ?: Picture(), position, shouldPlay,
                             direct = directOnly || skipEffect, excludeDecoder = failedVideoDecoder ?: failed)
                         priorAttempts = history
@@ -129,7 +132,11 @@ class ExoHolderVM(app: Application) : AndroidViewModel(app) {
         next.addListener(listener)
         next.addAnalyticsListener(info)
         next.repeatMode = if (item.demo) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
-        next.setMediaItem(MediaItem.fromUri(item.uri), position.coerceAtLeast(0))
+        val input = if (item.castId == null) MediaItem.fromUri(item.uri) else
+            MediaItem.Builder().setUri(item.uri).setMediaId(item.castId)
+                .setMediaMetadata(androidx.media3.common.MediaMetadata.Builder().setTitle(item.title).build()).build()
+        if (position == androidx.media3.common.C.TIME_UNSET) next.setMediaItem(input)
+        else next.setMediaItem(input, position.coerceAtLeast(0))
         // Install once before prepare. Each callback is scoped to this player.
         if (!direct) {
             val crt = CrtEffect(picture,
@@ -141,6 +148,7 @@ class ExoHolderVM(app: Application) : AndroidViewModel(app) {
         resume = play && stopped
         next.playWhenReady = play && !stopped
         next.prepare()
+        if (item.castId != null) castPlayerChanged?.invoke(next)
     }
 
     fun viewport(width: Int, height: Int) {
@@ -161,6 +169,11 @@ class ExoHolderVM(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    internal fun pauseForCast() {
+        resume = false
+        player?.pause()
+    }
+
     fun background() {
         stopped = true
         resume = shouldPlay
@@ -169,11 +182,13 @@ class ExoHolderVM(app: Application) : AndroidViewModel(app) {
 
     fun foreground() {
         stopped = false
-        if (resume) player?.play()
+        if (resume && cast.remote == null) player?.play()
         resume = false
     }
 
     fun close() {
+        cast.clearItem()
+        if (media?.castId != null) castPlayerChanged?.invoke(null)
         player?.removeListener(listener)
         player?.release()
         player = null
@@ -190,7 +205,10 @@ class ExoHolderVM(app: Application) : AndroidViewModel(app) {
         resume = false
     }
 
-    override fun onCleared() = close()
+    override fun onCleared() {
+        cast.dispose()
+        close()
+    }
 }
 
 private fun playbackMessage(code: Int): String = when (code) {

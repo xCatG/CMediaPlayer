@@ -43,6 +43,7 @@ internal object Diagnostics {
         val source = when {
             item.demo -> "Built-in demo"
             item.dlna != null -> "DLNA"
+            item.castId != null -> "Cast"
             item.source != null -> "SMB"
             item.uri.scheme == "http" -> "HTTP"
             item.uri.scheme == "https" -> "HTTPS"

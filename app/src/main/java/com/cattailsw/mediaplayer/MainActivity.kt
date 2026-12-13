@@ -5,7 +5,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.provider.OpenableColumns
 import android.view.WindowManager
-import androidx.activity.ComponentActivity
+import androidx.fragment.app.FragmentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -23,11 +23,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     private val display: MainViewModel by viewModels()
     private val smb: SmbBrowser by viewModels()
     private val library: NetworkLibrary by viewModels()
     private val playback: ExoHolderVM by viewModels()
+    private lateinit var castTv: CastTv
     private var title by mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -36,14 +37,17 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         )
-        if (playback.media == null) {
+        castTv = CastTv(this, playback) { display.picture }
+        val castLaunch = savedInstanceState == null && castTv.consume(intent)
+        if (playback.media == null && !castLaunch) {
             val uri = savedInstanceState?.getString("uri")?.toUri()
             if (uri != null && uri.scheme != "cmedia") {
                 open(uri, savedInstanceState.getBoolean("external"), savedInstanceState.getBoolean("demo"),
                     savedInstanceState.getLong("position"), savedInstanceState.getBoolean("play"),
                     dlna = if (savedInstanceState.getBoolean("dlna")) DlnaHints(
                         savedInstanceState.getLong("serverSize").takeIf { it > 0 },
-                        savedInstanceState.getLong("serverRate").takeIf { it > 0 }
+                        savedInstanceState.getLong("serverRate").takeIf { it > 0 },
+                        savedInstanceState.getString("serverMime")
                     ) else null)
             } else if (savedInstanceState == null) {
                 openExternal(intent)
@@ -82,7 +86,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        openExternal(intent)
+        if (!castTv.consume(intent)) openExternal(intent)
     }
 
     private fun openExternal(intent: Intent) {
@@ -128,6 +132,7 @@ class MainActivity : ComponentActivity() {
         playback.media?.takeIf { it.source == null }?.let {
             it.dlna?.let { hints ->
                 outState.putBoolean("dlna", true)
+                hints.mime?.let { value -> outState.putString("serverMime", value) }
                 hints.sizeBytes?.let { size -> outState.putLong("serverSize", size) }
                 hints.bitrateBps?.let { rate -> outState.putLong("serverRate", rate) }
             }
@@ -142,11 +147,18 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        castTv.start()
         playback.foreground()
     }
 
     override fun onStop() {
+        castTv.stop()
         if (!isChangingConfigurations) playback.background()
         super.onStop()
+    }
+
+    override fun onDestroy() {
+        castTv.destroy()
+        super.onDestroy()
     }
 }

@@ -6,6 +6,12 @@ lifecycle = "2.11.1"
 media3 = "1.11.1"
 
 [libraries]
+cast-sender = { module = "com.google.android.gms:play-services-cast-framework", version = "23.0.0" }
+cast-tv = { module = "com.google.android.gms:play-services-cast-tv", version = "21.1.1" }
+androidx-mediarouter = { module = "androidx.mediarouter:mediarouter", version = "1.9.0" }
+androidx-fragment = { module = "androidx.fragment:fragment", version = "1.9.1" }
+androidx-appcompat = { module = "androidx.appcompat:appcompat", version = "1.8.0" }
+media3-session = { module = "androidx.media3:media3-session", version.ref = "media3" }
 androidx-core = { module = "androidx.core:core-ktx", version = "1.19.1" }
 androidx-activity = { module = "androidx.activity:activity-compose", version = "1.13.0" }
 androidx-compose-bom = { module = "androidx.compose:compose-bom", version.ref = "composeBom" }

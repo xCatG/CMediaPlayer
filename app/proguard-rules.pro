@@ -19,3 +19,7 @@
 -keep class net.engio.mbassy.dispatch.ReflectiveHandlerInvocation {
     public <init>(net.engio.mbassy.subscription.SubscriptionContext);
 }
+
+# Both SDKs instantiate their manifest providers by class name.
+-keep class com.cattailsw.mediaplayer.CastSenderOptions { public <init>(); }
+-keep class com.cattailsw.mediaplayer.CastTvOptions { public <init>(); }

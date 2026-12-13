@@ -36,7 +36,7 @@ import org.xml.sax.SAXException
 import org.xml.sax.helpers.DefaultHandler
 
 data class DlnaServer(val title: String, val controlUrl: String, val serviceType: String)
-data class DlnaHints(val sizeBytes: Long? = null, val bitrateBps: Long? = null)
+data class DlnaHints(val sizeBytes: Long? = null, val bitrateBps: Long? = null, val mime: String? = null)
 data class DlnaItem(
     val title: String,
     val id: String,
@@ -306,7 +306,9 @@ internal object DlnaWire {
         fun hints() = DlnaHints(
             sizeBytes = size?.trim()?.toLongOrNull()?.takeIf { it > 0 },
             // UPnP ContentDirectory v2 p. 121: res@bitrate is an unsigned int in bytes/s.
-            bitrateBps = bitrate?.trim()?.toUIntOrNull()?.toLong()?.takeIf { it > 0 }?.times(8L)
+            bitrateBps = bitrate?.trim()?.toUIntOrNull()?.toLong()?.takeIf { it > 0 }?.times(8L),
+            mime = protocol?.split(':', limit = 4)?.getOrNull(2)?.substringBefore(';')?.trim()?.lowercase()
+                ?.let { castMime("", it, null) }
         )
         fun child(name: String) = children.firstOrNull { it.name == name }
         fun value(name: String) = child(name)?.text?.toString()?.trim().orEmpty()

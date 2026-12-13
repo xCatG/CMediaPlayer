@@ -82,6 +82,7 @@ internal class MediaProbe(private val item: Playback) : AnalyticsListener {
         val serverRate = item.dlna?.bitrateBps
         val source = when {
             item.demo -> "Built-in demo"
+            item.castId != null -> "Cast"
             item.source != null -> "SMB"
             item.dlna != null -> "DLNA"
             type == C.CONTENT_TYPE_HLS -> "HLS"

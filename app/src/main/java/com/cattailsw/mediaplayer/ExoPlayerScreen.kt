@@ -54,6 +54,11 @@ fun ExoPlayerScreen(
     val options = remember { FocusRequester() }
     var focusOptions by remember { mutableStateOf(false) }
     val tv = isTelevision()
+    val item = playback.media
+    val canCast = remember(item, tv) {
+        castEligible(item, tv)
+    }
+    var chooseCast by remember(item) { mutableStateOf(false) }
     DisposableEffect(current) {
         val listener = object : Player.Listener {
             override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
@@ -172,6 +177,7 @@ fun ExoPlayerScreen(
                         }, Modifier.focusRequester(retry).focusRing()) { Text("Try again") }
                         Diagnostics.DetailsButton(playback.problemDetails)
                     }
+                    if (canCast) CastButton { chooseCast = true }
                     if (tv) TvFocus(retry)
                 }
             } else if ((controls || speedMenu || infoOpen) && !editing) {
@@ -187,6 +193,7 @@ fun ExoPlayerScreen(
                         TextButton({ view?.resetZoom() },
                             Modifier.semantics { contentDescription = "Reset zoom" }) { Text("Fit") }
                     }
+                    if (canCast) CastButton { chooseCast = true }
                     IconButton({ infoOpen = true }, Modifier.focusRequester(infoFocus).focusRing()
                         .semantics { contentDescription = "Media info" }) {
                         Symbol(Glyph.Info, Paper, Modifier.size(24.dp))
@@ -202,6 +209,14 @@ fun ExoPlayerScreen(
                     }
                 }
             }
+        }
+        val castError = playback.cast.error
+        if (castError != null) {
+            val closeError = { chooseCast = false; playback.cast.error = null }
+            AlertDialog(onDismissRequest = closeError, title = { Text("Cast") }, text = { Text(castError) },
+                confirmButton = { TextButton(closeError) { Text("OK") } })
+        } else if (canCast && chooseCast && item != null) {
+            CastDialog(playback.cast, item) { chooseCast = false }
         }
         if (infoOpen && playback.problem == null) {
             playback.probe?.let { probe ->

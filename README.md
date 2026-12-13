@@ -14,6 +14,8 @@ The app saves picture preferences and keeps a small HTTP cache. It does not buil
 
 ## TV and network playback
 
+For wireless sideloading, sending DLNA or web streams from the phone, and setting up the native TV receiver with Google’s hosted fallback, see [Testing CMediaPlayer on Google TV](CAST.md). Use the Cast icon while a supported network stream is open. The default build uses Google’s web receiver until an app-specific ID is supplied.
+
 ### SMB shared folders
 
 Choose **SMB share** on any device. Enter a server and share name such as `smb://nas/video`, `nas/video/Recordings` or `\\nas\video`. Use the private IP if the server name does not resolve. Use the name of the exported share, which can differ from a DLNA category or a disk path. Enter your NAS or PC username and password in the separate fields. Domain users can enter `DOMAIN\user`. Choose **Connect as guest** only for a share configured for guest access.
@@ -32,7 +34,7 @@ On Google TV or Android TV, launch **CMediaPlayer** and press OK on **Media serv
 
 **Empty folders**. If the server reports zero entries, check which folders the server indexes for video and which ones it shares with DLNA clients. On Synology, open **Control Panel → Indexing Service → Media Indexing → Indexed Folder**. When indexing is complete choose **Refresh** in the player. A folder with only unsupported media instead shows “No playable media on this page.” Choose **Load more** if the server offers another page.
 
-Discovery uses an IPv4 SSDP MediaServer search, followed by UPnP ContentDirectory browsing. Discovery checks the private IPv4 sender. The control and advertised media URLs must match the description host. Playback redirects and playlist resources can use other hosts. Different ports are supported. It filters images and unsupported resource types. DLNA servers requiring sign-in, hostname aliases, casting and transcoding are outside this version. The server and the Android decoder determine which formats and seeks work. Avoid sharing sensitive folders over DLNA or exposing the service to the internet.
+Discovery uses an IPv4 SSDP MediaServer search, followed by UPnP ContentDirectory browsing. Discovery checks the private IPv4 sender. The control and advertised media URLs must match the description host. Playback redirects and playlist resources can use other hosts. Different ports are supported. It filters images and unsupported resource types. DLNA servers requiring sign-in, hostname aliases and transcoding are outside this version. The server and the Android decoder determine which formats and seeks work. Avoid sharing sensitive folders over DLNA or exposing the service to the internet.
 
 ## Playback controls
 

@@ -13,7 +13,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import com.cattailsw.mediaplayer.ui.theme.Mint
 
-internal enum class Glyph { Play, Folder, Back, Adjust, Done, Logo, Next, Info }
+internal enum class Glyph { Play, Folder, Back, Adjust, Done, Logo, Next, Info, Cast }
 
 @Composable
 internal fun Symbol(icon: Glyph, color: Color, modifier: Modifier) {
@@ -37,6 +37,17 @@ internal fun Symbol(icon: Glyph, color: Color, modifier: Modifier) {
                 }
                 Glyph.Next -> { line(9f, 6f, 15f, 12f); line(15f, 12f, 9f, 18f) }
                 Glyph.Done -> { line(4f, 12f, 9f, 17f); line(9f, 17f, 20f, 6f) }
+                Glyph.Cast -> {
+                    line(2f, 7f, 2f, 4f)
+                    line(2f, 4f, 22f, 4f)
+                    line(22f, 4f, 22f, 20f)
+                    line(22f, 20f, 15f, 20f)
+                    for (radius in listOf(5f, 10f)) {
+                        drawArc(color, -90f, 90f, false, Offset(2f - radius, 20f - radius),
+                            Size(radius * 2, radius * 2), style = Stroke(2f))
+                    }
+                    drawCircle(color, 1.5f, Offset(2f, 20f))
+                }
                 Glyph.Info -> {
                     drawCircle(color, 9.5f, Offset(12f, 12f), style = Stroke(2f))
                     drawCircle(color, 1.3f, Offset(12f, 7.5f))

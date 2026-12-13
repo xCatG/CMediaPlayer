@@ -32,9 +32,11 @@ internal fun MainNavigation(
     onOpen: () -> Unit, onDemo: () -> Unit, onExit: () -> Unit
 ) {
     val item = playback.media
+    val remote = playback.cast.remote
     var editing by rememberSaveable(item?.takeIf { it.external }?.uri) { mutableStateOf(false) }
     BackHandler(enabled = item != null) {
-        if (editing) editing = false else onExit()
+        if (remote != null) playback.cast.disconnect()
+        else if (editing) editing = false else onExit()
     }
     Surface(color = if (item == null) Ink else Color.Black, contentColor = Paper, modifier = Modifier.fillMaxSize()) {
         if (item == null) {
@@ -43,6 +45,8 @@ internal fun MainNavigation(
                 if (isTelevision()) TvHome(picture, onDemo, preview, servers, url, share)
                 else Home(picture, onOpen, onDemo, preview, servers, url, share)
             }
+        } else if (remote != null) {
+            CastRemote(playback.cast, remote, name ?: item.title)
         } else {
             // A decoder retry replaces the player. Reconnect the surface and all view callbacks.
             key(playback.player) {

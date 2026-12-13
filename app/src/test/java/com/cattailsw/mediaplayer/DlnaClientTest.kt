@@ -111,8 +111,8 @@ class DlnaClientTest {
         val page = DlnaWire.page(device, xml, 8)
         assertEquals(listOf(
             DlnaItem("劇集", "a&b", null),
-            DlnaItem("One & Two", "1", "http://$host:9000/movie?a=1&b=2"),
-            DlnaItem("Track", "3", "http://$host:8200/upnp/song")
+            DlnaItem("One & Two", "1", "http://$host:9000/movie?a=1&b=2", DlnaHints(mime = "video/mp4")),
+            DlnaItem("Track", "3", "http://$host:8200/upnp/song", DlnaHints(mime = "audio/mpeg"))
         ), page.items)
         assertEquals(12, page.nextOffset)
         assertNull(DlnaWire.page(device, xml, 16).nextOffset)
@@ -128,7 +128,7 @@ class DlnaClientTest {
             </item>"""
         val item = DlnaWire.page(device, soap(escape(didl(rows))), 0).items.single()
         assertEquals("http://$host:8200/movie.mp4", item.url)
-        assertEquals(DlnaHints(5_368_709_120L, 10_000_000L), item.hints)
+        assertEquals(DlnaHints(5_368_709_120L, 10_000_000L, "video/mp4"), item.hints)
     }
 
     @Test fun firstGenericFallbackKeepsItsHintsAndImagesStillCountForPaging() {
@@ -159,7 +159,7 @@ class DlnaClientTest {
             <item id="largeRate"><res size="9223372036854775807" bitrate="4294967296">/b.mp3</res></item>"""
         val items = DlnaWire.page(device, soap(didl(rows)), 0).items
         assertEquals(listOf(
-            DlnaHints(), DlnaHints(), DlnaHints(), DlnaHints(),
+            DlnaHints(mime = "video/mp4"), DlnaHints(), DlnaHints(), DlnaHints(),
             DlnaHints(bitrateBps = 8L), DlnaHints(sizeBytes = Long.MAX_VALUE)
         ), items.map { it.hints })
     }
