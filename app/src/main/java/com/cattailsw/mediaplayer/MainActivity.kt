@@ -40,7 +40,11 @@ class MainActivity : ComponentActivity() {
             val uri = savedInstanceState?.getString("uri")?.toUri()
             if (uri != null && uri.scheme != "cmedia") {
                 open(uri, savedInstanceState.getBoolean("external"), savedInstanceState.getBoolean("demo"),
-                    savedInstanceState.getLong("position"), savedInstanceState.getBoolean("play"))
+                    savedInstanceState.getLong("position"), savedInstanceState.getBoolean("play"),
+                    dlna = if (savedInstanceState.getBoolean("dlna")) DlnaHints(
+                        savedInstanceState.getLong("serverSize").takeIf { it > 0 },
+                        savedInstanceState.getLong("serverRate").takeIf { it > 0 }
+                    ) else null)
             } else if (savedInstanceState == null) {
                 openExternal(intent)
             }
@@ -60,7 +64,7 @@ class MainActivity : ComponentActivity() {
                 MainNavigation(
                     library = library, smb = smb,
                     onSmb = { item -> title = null; playback.open(item, display.picture) },
-                    onStream = { url, name -> open(url.toUri(), streamName = name) },
+                    onStream = { open(it.url.toUri(), streamName = it.title, dlna = it.dlna) },
                     playback = playback, picture = display.picture, name = title,
                     onChange = { display.change(it); playback.applyPicture(it) },
                     onOpen = { picker.launch(arrayOf("video/*", "audio/*")) },
@@ -89,9 +93,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun open(uri: Uri, external: Boolean = false, demo: Boolean = false,
-                     position: Long = 0L, play: Boolean = true, streamName: String? = null) {
+                     position: Long = 0L, play: Boolean = true, streamName: String? = null,
+                     dlna: DlnaHints? = null) {
         title = null
-        val item = Playback(uri, if (demo) "Night train" else streamName ?: "Now playing", external, demo)
+        val item = Playback(uri, if (demo) "Night train" else streamName ?: "Now playing", external, demo, dlna = dlna)
         playback.open(item, display.picture, position, play)
         readName(uri)
     }
@@ -99,18 +104,33 @@ class MainActivity : ComponentActivity() {
     private fun readName(uri: Uri) {
         if (uri.scheme != "content") return
         lifecycleScope.launch {
-            val name = withContext(Dispatchers.IO) {
+            val details = withContext(Dispatchers.IO) {
                 runCatching {
-                    contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-                        ?.use { if (it.moveToFirst()) it.getString(0) else null }
+                    val fields = arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)
+                    contentResolver.query(uri, fields, null, null, null)?.use { cursor ->
+                        if (!cursor.moveToFirst()) return@use null
+                        val name = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                        val size = cursor.getColumnIndex(OpenableColumns.SIZE)
+                        val bytes = if (size < 0 || cursor.isNull(size)) null
+                            else cursor.getString(size)?.toLongOrNull()?.takeIf { it > 0 }
+                        (if (name < 0) null else cursor.getString(name)) to bytes
+                    }
                 }.getOrNull()
             }
-            if (playback.media?.uri == uri) title = name
+            if (playback.media?.uri == uri) {
+                title = details?.first
+                playback.probe?.documentLength = details?.second
+            }
         }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         playback.media?.takeIf { it.source == null }?.let {
+            it.dlna?.let { hints ->
+                outState.putBoolean("dlna", true)
+                hints.sizeBytes?.let { size -> outState.putLong("serverSize", size) }
+                hints.bitrateBps?.let { rate -> outState.putLong("serverRate", rate) }
+            }
             outState.putString("uri", it.uri.toString())
             outState.putBoolean("external", it.external)
             outState.putBoolean("demo", it.demo)

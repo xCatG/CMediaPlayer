@@ -45,6 +45,9 @@ fun ExoPlayerScreen(
     var zoom by remember(current) { mutableFloatStateOf(1f) }
     var feedback by remember(current) { mutableStateOf<String?>(null) }
     var speed by remember(current) { mutableFloatStateOf(current.playbackParameters.speed) }
+    var infoOpen by remember(current) { mutableStateOf(false) }
+    val infoFocus = remember { FocusRequester() }
+    var restoreInfoFocus by remember { mutableStateOf(false) }
     var speedMenu by remember(current) { mutableStateOf(false) }
     var canChangeSpeed by remember(current) { mutableStateOf(false) }
     var videoSize by remember(current) { mutableStateOf(current.videoSize) }
@@ -72,6 +75,12 @@ fun ExoPlayerScreen(
                 it.showController()
                 it.focusTransport()
             }
+        }
+    }
+    LaunchedEffect(restoreInfoFocus, controls) {
+        if (restoreInfoFocus && controls && !editing && playback.problem == null) {
+            infoFocus.requestFocus()
+            restoreInfoFocus = false
         }
     }
     LaunchedEffect(focusOptions, controls) {
@@ -164,7 +173,7 @@ fun ExoPlayerScreen(
                         }) { Text("Try again") }
                     }
                 }
-            } else if ((controls || speedMenu) && !editing) {
+            } else if ((controls || speedMenu || infoOpen) && !editing) {
                 Row(Modifier.align(Alignment.TopCenter).fillMaxWidth().background(
                     Brush.verticalGradient(listOf(Color(0xD9000000), Color.Transparent))
                 ).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -177,6 +186,10 @@ fun ExoPlayerScreen(
                         TextButton({ view?.resetZoom() },
                             Modifier.semantics { contentDescription = "Reset zoom" }) { Text("Fit") }
                     }
+                    IconButton({ infoOpen = true }, Modifier.focusRequester(infoFocus).focusRing()
+                        .semantics { contentDescription = "Media info" }) {
+                        Symbol(Glyph.Info, Paper, Modifier.size(24.dp))
+                    }
                     TextButton({ speedMenu = true }, Modifier.focusRequester(options).focusRing()
                         .semantics { contentDescription = "Playback speed" }, enabled = canChangeSpeed) {
                         Text(speedLabel(speed), fontSize = 16.sp)
@@ -186,6 +199,15 @@ fun ExoPlayerScreen(
                         Spacer(Modifier.width(8.dp))
                         Text("Picture")
                     }
+                }
+            }
+        }
+        if (infoOpen && playback.problem == null) {
+            playback.probe?.let { probe ->
+                MediaInfoDialog(current, probe) {
+                    infoOpen = false
+                    view?.showController()
+                    restoreInfoFocus = tv
                 }
             }
         }

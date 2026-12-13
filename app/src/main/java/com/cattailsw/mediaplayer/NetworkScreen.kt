@@ -102,7 +102,7 @@ internal fun TvRow(title: String, detail: String, icon: Glyph, action: () -> Uni
 }
 
 @Composable
-internal fun LibraryNavigation(library: NetworkLibrary, play: (String, String) -> Unit,
+internal fun LibraryNavigation(library: NetworkLibrary, play: (NetworkAction.Play) -> Unit,
                       smb: SmbBrowser, playSmb: (Playback) -> Unit,
                       home: @Composable (() -> Unit, () -> Unit, () -> Unit) -> Unit) {
     val context = LocalContext.current
@@ -111,7 +111,7 @@ internal fun LibraryNavigation(library: NetworkLibrary, play: (String, String) -
         when (action) {
             NetworkAction.OpenSmb -> smb.start()
             is NetworkAction.Browse -> library.search(action.description)
-            is NetworkAction.Play -> play(action.url, action.title)
+            is NetworkAction.Play -> play(action)
         }
     }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -134,8 +134,8 @@ internal fun LibraryNavigation(library: NetworkLibrary, play: (String, String) -
         home(search, { dialog = "stream" }, { network(NetworkAction.OpenSmb) })
     } else {
         BackHandler { library.back() }
-        DirectoryScreen(page, library, search, { dialog = "server" }) { url, title ->
-            network(NetworkAction.Play(url, title))
+        DirectoryScreen(page, library, search, { dialog = "server" }) { url, title, hints ->
+            network(NetworkAction.Play(url, title, hints))
         }
     }
     when (dialog) {
@@ -148,7 +148,7 @@ internal fun LibraryNavigation(library: NetworkLibrary, play: (String, String) -
             val host = url.toUri().host.orEmpty()
             if (server) network(NetworkAction.Browse(url))
             else if (isLocalHost(host)) network(NetworkAction.Play(url, host))
-            else play(url, host)
+            else play(NetworkAction.Play(url, host))
         }
     }
 }
@@ -178,7 +178,7 @@ private fun AddressDialog(server: Boolean, onClose: () -> Unit, submit: (String)
 
 @Composable
 private fun DirectoryScreen(page: Directory, library: NetworkLibrary, discover: () -> Unit,
-                            manual: () -> Unit, play: (String, String) -> Unit) {
+                            manual: () -> Unit, play: (String, String, DlnaHints) -> Unit) {
     val server = page.server
     val tv = isTelevision()
     val count = if (server == null) page.servers.size else page.items.size
@@ -210,7 +210,7 @@ private fun DirectoryScreen(page: Directory, library: NetworkLibrary, discover: 
                         TvRow(row.title, if (folder) "Folder" else "Play media",
                             if (folder) Glyph.Folder else Glyph.Play, {
                                 if (row.url == null) library.enter(server, index, row)
-                                else { library.select(index); play(row.url, row.title) }
+                                else { library.select(index); play(row.url, row.title, row.hints) }
                             }, mod)
                     }
                     if (tv && restoreFocus && index == page.selected && !library.busy) {

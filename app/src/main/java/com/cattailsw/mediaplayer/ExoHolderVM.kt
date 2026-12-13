@@ -26,11 +26,13 @@ import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 
 data class Playback(val uri: Uri, val title: String, val external: Boolean, val demo: Boolean,
-                    val source: DataSource.Factory? = null)
+                    val source: DataSource.Factory? = null, val dlna: DlnaHints? = null)
 
 @OptIn(UnstableApi::class)
 class ExoHolderVM(app: Application) : AndroidViewModel(app) {
     private val dataSource = DefaultDataSource.Factory(app, OkHttpDataSource.Factory(DIGraph.okHttpClient))
+    internal var probe: MediaProbe? = null
+        private set
     var media by mutableStateOf<Playback?>(null)
         private set
     var player by mutableStateOf<ExoPlayer?>(null)
@@ -90,6 +92,7 @@ class ExoHolderVM(app: Application) : AndroidViewModel(app) {
 
     fun open(item: Playback, picture: Picture, position: Long = 0, play: Boolean = true,
              direct: Boolean = false, excludeDecoder: String? = null) {
+        val knownSize = if (media === item) probe?.documentLength else null
         close()
         media = item
         directOnly = direct
@@ -103,16 +106,19 @@ class ExoHolderVM(app: Application) : AndroidViewModel(app) {
                 else codecs.filterNot { it.name == excludeDecoder }.sortedByDescending { it.softwareOnly }
             }
         }
+        val info = MediaProbe(item).apply { documentLength = knownSize }
+        probe = info
         val next = ExoPlayer.Builder(app, renderers)
             .setSeekBackIncrementMs(10_000)
             .setSeekForwardIncrementMs(10_000)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(item.source ?: dataSource))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(info.observe(item.source ?: dataSource)))
             .setAudioAttributes(AudioAttributes.DEFAULT, true)
             .setHandleAudioBecomingNoisy(true)
             .build()
         player = next
         next.setPlaybackSpeed(speed)
         next.addListener(listener)
+        next.addAnalyticsListener(info)
         next.repeatMode = if (item.demo) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
         next.setMediaItem(MediaItem.fromUri(item.uri), position.coerceAtLeast(0))
         // Install once before prepare. Each callback is scoped to this player.
@@ -162,6 +168,7 @@ class ExoHolderVM(app: Application) : AndroidViewModel(app) {
         player?.removeListener(listener)
         player?.release()
         player = null
+        probe = null
         media = null
         problem = null
         playing = false

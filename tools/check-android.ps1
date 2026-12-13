@@ -45,7 +45,8 @@ function Test-PlayerLayout([string]$Name, [int]$Width, [int]$Height, [string]$De
     $result | Tee-Object -FilePath (Join-Path $reports "$Name.txt")
     $pixels = Invoke-TestDevice logcat -T $time -d -s CrtTest:I
     $pixels | Tee-Object -FilePath (Join-Path $reports "$Name-pixels.txt")
-    if (!($result -match '^OK \((?:9|[1-9]\d+) tests\)') -or @($pixels -match 'blue MAE vs original').Count -ne 8) {
+    $passed = $result | Select-String '^OK \((\d+) tests\)' | Select-Object -First 1
+    if (!$passed -or [int]$passed.Matches[0].Groups[1].Value -lt 12 -or @($pixels -match 'blue MAE vs original').Count -ne 8) {
         throw "Playback checks failed on $Name"
     }
 }

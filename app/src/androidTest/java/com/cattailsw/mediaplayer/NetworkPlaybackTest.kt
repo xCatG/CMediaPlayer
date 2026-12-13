@@ -79,6 +79,45 @@ class NetworkPlaybackTest {
         }
     }
 
+    @Test fun mediaInfoReadsThePlayingDlnaStreamWithoutASecondRequest() {
+        server().use { server ->
+            ui.runOnIdle { library.search(server.base + "/device.xml") }
+            openRow("Test library")
+            openRow("Recordings")
+            openRow("Local clip")
+            playing()
+            val before = server.requests.toList()
+            ui.runOnIdle { ui.activity.findViewById<GesturePlayerView>(R.id.video_view).showController() }
+            ui.onNodeWithContentDescription("Media info").performClick()
+            ui.onNodeWithText("DLNA").assertIsDisplayed()
+            ui.onNodeWithText("VP9").assertExists()
+            ui.onNodeWithText("480 × 360").assertExists()
+            ui.onNodeWithText("800 kb/s").assertExists()
+            // The HTTP length wins over an incorrect advertised resource size.
+            val size = ui.activity.resources.openRawResource(R.raw.night_train).use { it.readBytes().size.toLong() }
+            ui.onNodeWithText(checkNotNull(MediaInfoText.bytes(size))).assertExists()
+            ui.onNodeWithText("Close").performClick()
+            ui.runOnIdle { assertTrue(vm.player!!.playWhenReady) }
+            assertEquals(before, server.requests.toList())
+        }
+    }
+
+    @Test fun dlnaUsesDirectorySizeWhenStreamLengthIsUnknown() {
+        server().use { server ->
+            server.streamWithoutLength = true
+            openRecordings(server, Page.CLIP)
+            openRow("Local clip")
+            playing()
+            val size = ui.activity.resources.openRawResource(R.raw.night_train).use { it.readBytes().size.toLong() }
+            ui.runOnIdle {
+                val rows = vm.probe!!.snapshot(vm.player!!).first().rows.toMap()
+                assertEquals(MediaInfoText.bytes(size), rows["File size"])
+                assertTrue(rows.getValue("Avg. total bitrate").startsWith("≈ "))
+                assertFalse("Server bitrate" in rows)
+            }
+        }
+    }
+
     @Test fun openUrlRejectsInvalidAddressThenPlaysVideo() {
         server().use { server ->
             ui.onNodeWithText("Open URL").performClick()
@@ -144,6 +183,7 @@ class NetworkPlaybackTest {
         val base = "http://127.0.0.1:${socket.localPort}"
         val requests = CopyOnWriteArrayList<String>()
         @Volatile var recordings = Page.CLIP
+        @Volatile var streamWithoutLength = false
         private data class Control(val target: String, val valid: Boolean, val close: Boolean)
         private val controls = CopyOnWriteArrayList<Control>()
         private val service = "urn:schemas-upnp-org:service:ContentDirectory:1"
@@ -195,6 +235,7 @@ class NetworkPlaybackTest {
                 "/control" -> {
                     val browse = method == "POST" && headers["soapaction"] == "\"$service#Browse\""
                     val id = body.substringAfter("<ObjectID>").substringBefore("</ObjectID>")
+                    val hints = if (streamWithoutLength) "size=\"${clip.size}\"" else "size=\"5\" bitrate=\"100000\""
                     val row = when (id) {
                         "0" -> """<container id="movies"><dc:title>Recordings</dc:title></container>"""
                         "movies" -> when (recordings) {
@@ -202,7 +243,7 @@ class NetworkPlaybackTest {
                             Page.JPEG -> """<item id="p"><dc:title>Photo</dc:title>
                                 <res protocolInfo="http-get:*:image/jpeg:*">$base/photo.jpg</res></item>"""
                             Page.CLIP -> """<item id="v"><dc:title>Local clip</dc:title>
-                                <res protocolInfo="http-get:*:video/webm:*">$base/night.webm</res></item>"""
+                                <res protocolInfo="http-get:*:video/webm:*" $hints>$base/night.webm</res></item>"""
                         }
                         else -> error("Unknown container")
                     }
@@ -225,7 +266,8 @@ class NetworkPlaybackTest {
                 if (range == null) append("HTTP/1.1 200 OK\r\n") else {
                     append("HTTP/1.1 206 Partial Content\r\nContent-Range: bytes $start-${data.lastIndex}/${data.size}\r\n")
                 }
-                append("Content-Type: $type\r\nContent-Length: ${data.size - start}\r\n")
+                append("Content-Type: $type\r\n")
+                if (data !== clip || !streamWithoutLength) append("Content-Length: ${data.size - start}\r\n")
                 append("Accept-Ranges: bytes\r\nConnection: close\r\n\r\n")
             }
             connection.getOutputStream().run {

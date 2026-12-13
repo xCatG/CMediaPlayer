@@ -108,6 +108,52 @@ class DlnaClientTest {
         assertNull(DlnaWire.page(device, xml, 16).nextOffset)
     }
 
+    @Test fun preferredResourceSuppliesItsOwnHintsEvenWhenTheFallbackHasTheSameUrl() {
+        val rows = """
+            <item id="movie">
+              <res protocolInfo="http-get:*:image/jpeg:*" size="123" bitrate="1">/cover</res>
+              <res protocolInfo="http-get:*:application/octet-stream:*" size="456" bitrate="2">/movie.mp4</res>
+              <res protocolInfo="http-get:*:video/mp4:*" size="5368709120" bitrate="1250000">/movie.mp4</res>
+              <res protocolInfo="http-get:*:video/mp4:*" size="789" bitrate="3">/other.mp4</res>
+            </item>"""
+        val item = DlnaWire.page(device, soap(escape(didl(rows))), 0).items.single()
+        assertEquals("http://$host:8200/movie.mp4", item.url)
+        assertEquals(DlnaHints(5_368_709_120L, 10_000_000L), item.hints)
+    }
+
+    @Test fun firstGenericFallbackKeepsItsHintsAndImagesStillCountForPaging() {
+        val rows = """
+            <item id="photo"><res size="50" bitrate="5">/photo.jpg</res></item>
+            <item id="track"><u:class>object.item.audioItem</u:class>
+              <res protocolInfo="http-get:*:image/png:*" size="60" bitrate="6">/art</res>
+              <res protocolInfo="http-get:*:application/octet-stream:*" size="700" bitrate="4294967295">/stream</res>
+              <res size="80" bitrate="8">/other.mp3</res>
+            </item>"""
+        val page = DlnaWire.page(device, soap(didl(rows), "<TotalMatches>3</TotalMatches>"), 0)
+        val item = page.items.single()
+        assertEquals("http://$host:8200/stream", item.url)
+        assertEquals(DlnaHints(700L, 34_359_738_360L), item.hints)
+        assertEquals(2, page.nextOffset)
+    }
+
+    @Test fun missingOrInvalidHintsAreIndependentAndNeverFilledFromAnotherResource() {
+        val rows = """
+            <item id="missing" size="1" bitrate="2">
+              <res size="123" bitrate="456">/preview.mp4</res>
+              <res protocolInfo="http-get:*:video/mp4:*">/movie</res>
+            </item>
+            <item id="zero"><res size="0" bitrate="0">/zero.mp3</res></item>
+            <item id="negative"><res size="-1" bitrate="-2">/negative.mp3</res></item>
+            <item id="invalid"><res size="bad" bitrate="1.5">/invalid.mp3</res></item>
+            <item id="largeSize"><res size="9223372036854775808" bitrate="1">/a.mp3</res></item>
+            <item id="largeRate"><res size="9223372036854775807" bitrate="4294967296">/b.mp3</res></item>"""
+        val items = DlnaWire.page(device, soap(didl(rows)), 0).items
+        assertEquals(listOf(
+            DlnaHints(), DlnaHints(), DlnaHints(), DlnaHints(),
+            DlnaHints(bitrateBps = 8L), DlnaHints(sizeBytes = Long.MAX_VALUE)
+        ), items.map { it.hints })
+    }
+
     @Test fun skipsUnsafeAndNonHttpResourcesWithoutTurningThemIntoFolders() {
         val rows = """
             <item id="bad"><res>file:///movie.mp4</res><res>//other.example/video.mp4</res>

@@ -135,7 +135,13 @@ class SmbFixtureTest {
             }
         }
         awaitPlaying()
-        ui.runOnIdle { vm.player!!.seekTo(8000L) }
+        val byteCount = ui.activity.resources.openRawResource(R.raw.night_train).use { it.readBytes().size.toLong() }
+        ui.runOnIdle {
+            val info = vm.probe!!.snapshot(vm.player!!).first().rows.toMap()
+            assertEquals("SMB", info["Source"])
+            assertEquals(MediaInfoText.bytes(byteCount), info["File size"])
+            vm.player!!.seekTo(8000L)
+        }
         awaitPlaying()
         ui.runOnIdle {
             assertTrue(vm.player!!.currentPosition >= 7900L)

@@ -44,6 +44,48 @@ class PlaybackTest {
         ui.waitForIdle()
     }
 
+    @Test fun mediaInfoPreservesPauseAndRemoteFocus() {
+        val tv = ui.activity.resources.configuration.uiMode and Configuration.UI_MODE_TYPE_MASK ==
+            Configuration.UI_MODE_TYPE_TELEVISION
+        ui.onNodeWithText("Night train").performClick()
+        ready()
+        // A pause is acknowledged asynchronously. Seek to a fixed position, wait for
+        // READY and check the exact position on both sides of the dialog.
+        ui.runOnIdle {
+            vm.player!!.pause()
+            vm.player!!.seekTo(900)
+            view.showController()
+        }
+        ready()
+        val before = ui.runOnIdle { vm.player!!.currentPosition.also { assertEquals(900L, it) } }
+        val button = ui.onNodeWithContentDescription("Media info")
+        if (tv) {
+            ui.runOnIdle { view.hideController() }
+            ui.waitUntil(5_000) { ui.runOnUiThread { !view.isControllerFullyVisible } }
+            key(KeyEvent.KEYCODE_DPAD_UP)
+            key(KeyEvent.KEYCODE_DPAD_LEFT)
+            button.assertIsFocused()
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+        } else button.performClick()
+        ui.onNodeWithText("Built-in demo").assertIsDisplayed()
+        ui.onNodeWithText("0:12").assertExists()
+        ui.onNodeWithText("VP9").assertExists()
+        ui.onNodeWithText("480 × 360").assertExists()
+        ui.onNodeWithText("Avg. total bitrate").assertExists()
+        ui.onNodeWithText("Audio").assertDoesNotExist()
+        if (tv) {
+            ui.onNodeWithText("Close").assertIsFocused()
+            key(KeyEvent.KEYCODE_DPAD_DOWN)
+            key(KeyEvent.KEYCODE_BACK)
+            button.assertIsFocused()
+        } else ui.onNodeWithText("Close").performClick()
+        ui.onNodeWithText("Media info").assertDoesNotExist()
+        ui.runOnIdle {
+            assertEquals(before, vm.player!!.currentPosition)
+            assertFalse(vm.player!!.playWhenReady)
+        }
+    }
+
     @Test fun playbackControls() {
         val television = ui.activity.resources.configuration.uiMode and
             Configuration.UI_MODE_TYPE_MASK == Configuration.UI_MODE_TYPE_TELEVISION

@@ -36,7 +36,13 @@ import org.xml.sax.SAXException
 import org.xml.sax.helpers.DefaultHandler
 
 data class DlnaServer(val title: String, val controlUrl: String, val serviceType: String)
-data class DlnaItem(val title: String, val id: String, val url: String?)
+data class DlnaHints(val sizeBytes: Long? = null, val bitrateBps: Long? = null)
+data class DlnaItem(
+    val title: String,
+    val id: String,
+    val url: String?,
+    val hints: DlnaHints = DlnaHints()
+)
 data class DlnaPage(
     val items: List<DlnaItem>,
     val nextOffset: Int?,
@@ -235,8 +241,9 @@ internal object DlnaWire {
         val items = rows.mapNotNull { row ->
             val id = row.id?.takeIf { it.length in 1..4096 } ?: return@mapNotNull null
             val title = row.value("title").ifEmpty { "Untitled" }
-            val url = if (row.name == "container") null else resource(row, control) ?: return@mapNotNull null
-            DlnaItem(title, id, url)
+            if (row.name == "container") return@mapNotNull DlnaItem(title, id, null)
+            val (url, res) = resource(row, control) ?: return@mapNotNull null
+            DlnaItem(title, id, url, res.hints())
         }
         // StartingIndex counts server rows, including images and unsupported media.
         val returned = response.value("NumberReturned").toIntOrNull()
@@ -254,9 +261,9 @@ internal object DlnaWire {
     private val mediaExtensions = setOf("mp3", "aac", "flac", "m4a", "wav", "ogg", "opus", "wma",
         "mp4", "m4v", "mkv", "mpeg", "mpg", "ts", "m2ts", "webm", "mov", "avi", "wmv", "m3u8")
 
-    private fun resource(row: Node, base: HttpUrl): String? {
+    private fun resource(row: Node, base: HttpUrl): Pair<String, Node>? {
         val kind = row.value("class").lowercase()
-        var fallback: String? = null
+        var fallback: Pair<String, Node>? = null
         for (res in row.children) {
             if (res.name != "res") continue
             val url = safeUrl(res.text.toString().trim(), base) ?: continue
@@ -266,17 +273,28 @@ internal object DlnaWire {
             val ext = url.pathSegments.last().substringAfterLast('.', "").lowercase()
             if (mime.startsWith("image/") || ext in listOf("jpg", "jpeg", "png", "gif", "webp", "bmp")) continue
             if (mime.startsWith("audio/") || mime.startsWith("video/") ||
-                mime == "application/vnd.apple.mpegurl" || mime == "application/x-mpegurl") return url.toString()
+                mime == "application/vnd.apple.mpegurl" || mime == "application/x-mpegurl") return url.toString() to res
             if (fallback == null && mime in listOf("", "*", "application/octet-stream") &&
                 (ext in mediaExtensions || kind.startsWith("object.item.audioitem") ||
-                    kind.startsWith("object.item.videoitem"))) fallback = url.toString()
+                    kind.startsWith("object.item.videoitem"))) fallback = url.toString() to res
         }
         return fallback
     }
 
-    private class Node(val name: String, val id: String? = null, val protocol: String? = null) {
+    private class Node(
+        val name: String,
+        val id: String? = null,
+        val protocol: String? = null,
+        private val size: String? = null,
+        private val bitrate: String? = null
+    ) {
         val children = mutableListOf<Node>()
         val text = StringBuilder()
+        fun hints() = DlnaHints(
+            sizeBytes = size?.trim()?.toLongOrNull()?.takeIf { it > 0 },
+            // UPnP ContentDirectory v2 p. 121: res@bitrate is an unsigned int in bytes/s.
+            bitrateBps = bitrate?.trim()?.toUIntOrNull()?.toLong()?.takeIf { it > 0 }?.times(8L)
+        )
         fun child(name: String) = children.firstOrNull { it.name == name }
         fun value(name: String) = child(name)?.text?.toString()?.trim().orEmpty()
         fun descendants(name: String): Sequence<Node> = sequence {
@@ -298,7 +316,12 @@ internal object DlnaWire {
 
             override fun startElement(uri: String?, localName: String?, qName: String, attrs: Attributes) {
                 require(stack.size <= 40 && ++elements <= 12000 && attrs.length <= 128)
-                val node = Node(qName.substringAfterLast(':'), attrs.getValue("id"), attrs.getValue("protocolInfo"))
+                val name = qName.substringAfterLast(':')
+                val node = Node(
+                    name, attrs.getValue("id"), attrs.getValue("protocolInfo"),
+                    size = if (name == "res") attrs.getValue("size") else null,
+                    bitrate = if (name == "res") attrs.getValue("bitrate") else null
+                )
                 stack.last().children.add(node)
                 stack.add(node)
             }

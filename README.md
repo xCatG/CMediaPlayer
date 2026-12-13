@@ -42,10 +42,17 @@ Discovery uses an IPv4 SSDP MediaServer search, followed by UPnP ContentDirector
 | Skip 10 seconds | Left or Right with controls hidden | Double-tap the left or right side |
 | Seek | Down for transport, then select the timeline | Drag the timeline or swipe horizontally on the video at 1× zoom. Release to seek |
 | Speed | Up with controls hidden, then OK on the rate | Tap the rate at the top |
+| Media info | With controls hidden, press Up, Left, then OK. Scroll with Up and Down | Tap the video, then the circled **i** next to speed |
 | Picture | Up with controls hidden, then Right and OK | Tap **Picture** |
 | Zoom | Choose Source, 4:3 or 16:9 in Picture | Pinch up to 4×, drag to pan and use **Fit** to reset |
 
 When the transport is visible, directions move focus between controls. Speed ranges from 0.25× to 3× and stays in effect for the current session. Seeking requires a seekable source. A swipe spans at most two minutes. Zoom changes the video plane while subtitles and controls stay put. If a system video decoder fails after initialization, the player can retry once with a different decoder for unprotected video. Software decoding may be slower.
+
+### Media info
+
+The panel updates during playback and leaves pause, speed and position alone. **Close** or Back returns to the player. Available details include the container, duration, size, active codecs and decoder names, resolution, frame rate, color information, audio language, channels, sample rate and subtitle selection. Missing fields are omitted.
+
+Track rates come from the player. The **≈** symbol marks the overall average calculated from file size and duration, including container overhead. **Server bitrate** comes from the selected DLNA resource. A server can send a different version of the file. Adaptive variant rates can include audio and video together. Playlist and segment lengths are excluded. Opening the panel makes no additional server request.
 
 ## Picture modes
 

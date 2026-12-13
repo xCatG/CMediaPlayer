@@ -27,7 +27,7 @@ import com.cattailsw.mediaplayer.ui.theme.*
 @Composable
 internal fun MainNavigation(
     smb: SmbBrowser, onSmb: (Playback) -> Unit,
-    library: NetworkLibrary, onStream: (String, String) -> Unit,
+    library: NetworkLibrary, onStream: (NetworkAction.Play) -> Unit,
     playback: ExoHolderVM, picture: Picture, name: String?, onChange: (Picture) -> Unit,
     onOpen: () -> Unit, onDemo: () -> Unit, onExit: () -> Unit
 ) {
