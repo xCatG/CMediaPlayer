@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -28,10 +29,11 @@ import com.cattailsw.mediaplayer.ui.theme.Paper
 import kotlin.math.roundToInt
 
 @Composable
-fun PicturePanel(picture: Picture, change: (Picture) -> Unit, directOnly: Boolean, hdrOutput: Boolean,
+fun PicturePanel(picture: Picture, lastCrt: CrtMode, change: (Picture) -> Unit, directOnly: Boolean, hdrOutput: Boolean,
                  onDone: () -> Unit, modifier: Modifier) {
     val done = remember { FocusRequester() }
-    if (isTelevision()) TvFocus(done)
+    val tv = isTelevision()
+    if (tv) TvFocus(done)
     Column(modifier.background(Ink).padding(horizontal = 16.dp)) {
         Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Picture", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
@@ -56,7 +58,18 @@ fun PicturePanel(picture: Picture, change: (Picture) -> Unit, directOnly: Boolea
             } else if (directOnly) {
                 Text("Video effects unavailable. Playing the original picture.", color = Mist)
             } else {
-                if (picture.mode != CrtMode.ORIGINAL) {
+                if (tv) {
+                    Row(Modifier.fillMaxWidth().focusRing()
+                        .toggleable(picture.filtered, role = Role.Switch) { enabled ->
+                            change(picture.copy(mode = if (enabled) lastCrt else CrtMode.ORIGINAL))
+                        }.padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Text("CRT", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                        Text(if (picture.filtered) "On" else "Off", Modifier.padding(end = 12.dp), color = Mist)
+                        Switch(checked = picture.filtered, onCheckedChange = null)
+                    }
+                    Spacer(Modifier.height(8.dp))
+                } else if (picture.mode != CrtMode.ORIGINAL) {
                     Adjustment("Strength", picture.strength) { change(picture.copy(strength = it)) }
                     if (picture.mode.flat) {
                         Adjustment("Corner falloff", picture.corners, falloff = true) {
@@ -68,6 +81,7 @@ fun PicturePanel(picture: Picture, change: (Picture) -> Unit, directOnly: Boolea
                     style = MaterialTheme.typography.labelLarge, color = Mist)
                 Column(Modifier.selectableGroup()) {
                     CrtMode.entries.forEach { mode ->
+                        if (tv && mode == CrtMode.ORIGINAL) return@forEach
                         val selected = mode == picture.mode
                         Row(Modifier.fillMaxWidth().focusRing().clip(MaterialTheme.shapes.small)
                             .background(if (selected) Mint.copy(alpha = .12f) else Color.Transparent)

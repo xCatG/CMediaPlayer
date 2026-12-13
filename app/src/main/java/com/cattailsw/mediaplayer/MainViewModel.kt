@@ -33,6 +33,12 @@ data class Picture(
 ) {
     val filtered get() = mode != CrtMode.ORIGINAL && strength > 0
 
+    // An old zero-strength TV preference meant that playback was already unfiltered.
+    internal fun forTv() = Picture(if (filtered) mode else CrtMode.ORIGINAL, shape = shape)
+
+    internal fun preferredCrt(saved: String?) = mode.takeUnless { it == CrtMode.ORIGINAL }
+        ?: CrtMode.entries.firstOrNull { it != CrtMode.ORIGINAL && it.name == saved } ?: CrtMode.FD
+
     companion object {
         fun restore(mode: String?, strength: Int, corners: Int, shape: String?) = Picture(
             CrtMode.entries.firstOrNull { it.name == mode } ?: CrtMode.ORIGINAL,
@@ -45,15 +51,22 @@ data class Picture(
 // Only display preferences are persisted. Media URIs never go into this file.
 class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("picture", 0)
-    var picture by mutableStateOf(Picture.restore(
+    private val tv = app.tvDevice
+    private val restored = Picture.restore(
         prefs.getString("mode", null), prefs.getInt("strength", 100),
         prefs.getInt("corners", 0), prefs.getString("shape", null)
-    ))
+    )
+    var picture by mutableStateOf(if (tv) restored.forTv() else restored)
+        private set
+    var lastCrt by mutableStateOf(restored.preferredCrt(prefs.getString("lastCrt", null)))
         private set
 
-    fun change(value: Picture) {
+    fun change(requested: Picture) {
+        val value = if (tv) requested.forTv() else requested
         picture = value
+        if (tv && value.filtered) lastCrt = value.mode
         prefs.edit {
+            if (tv) putString("lastCrt", lastCrt.name)
             putString("mode", value.mode.name)
             putInt("strength", value.strength)
             putInt("corners", value.corners)

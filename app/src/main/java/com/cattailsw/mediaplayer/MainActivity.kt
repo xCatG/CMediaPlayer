@@ -69,8 +69,8 @@ class MainActivity : FragmentActivity() {
                     library = library, smb = smb,
                     onSmb = { item -> title = null; playback.open(item, display.picture) },
                     onStream = { open(it.url.toUri(), streamName = it.title, dlna = it.dlna) },
-                    playback = playback, picture = display.picture, name = title,
-                    onChange = { display.change(it); playback.applyPicture(it) },
+                    playback = playback, picture = display.picture, lastCrt = display.lastCrt, name = title,
+                    onChange = { display.change(it); playback.applyPicture(display.picture) },
                     onOpen = { picker.launch(arrayOf("video/*", "audio/*")) },
                     onDemo = { open("android.resource://$packageName/${R.raw.night_train}".toUri(), demo = true) },
                     onExit = {

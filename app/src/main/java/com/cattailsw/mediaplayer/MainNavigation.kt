@@ -28,7 +28,7 @@ import com.cattailsw.mediaplayer.ui.theme.*
 internal fun MainNavigation(
     smb: SmbBrowser, onSmb: (Playback) -> Unit,
     library: NetworkLibrary, onStream: (NetworkAction.Play) -> Unit,
-    playback: ExoHolderVM, picture: Picture, name: String?, onChange: (Picture) -> Unit,
+    playback: ExoHolderVM, picture: Picture, lastCrt: CrtMode, name: String?, onChange: (Picture) -> Unit,
     onOpen: () -> Unit, onDemo: () -> Unit, onExit: () -> Unit
 ) {
     val item = playback.media
@@ -50,7 +50,7 @@ internal fun MainNavigation(
         } else {
             // A decoder retry replaces the player. Reconnect the surface and all view callbacks.
             key(playback.player) {
-                ExoPlayerScreen(playback, name ?: item.title, picture, onChange, editing,
+                ExoPlayerScreen(playback, name ?: item.title, picture, lastCrt, onChange, editing,
                     onEdit = { editing = it }, onExit = { editing = false; onExit() })
             }
         }

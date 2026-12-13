@@ -253,8 +253,13 @@ class PlaybackTest {
     private fun difference(a: IntArray, b: IntArray) =
         a.indices.sumOf { abs((a[it] and 255) - (b[it] and 255)) }.toDouble() / a.size
 
+    private fun restorePicture(before: Pair<Picture, CrtMode>) {
+        if (ui.activity.tvDevice && !before.first.filtered) settings.change(Picture(before.second))
+        settings.change(before.first)
+    }
+
     @Test fun switchAllModesOnTheSamePausedFrame() {
-        val before = ui.runOnIdle { settings.picture.also { settings.change(Picture(shape = FrameShape.CLASSIC)) } }
+        val before = ui.runOnIdle { (settings.picture to settings.lastCrt).also { settings.change(Picture(shape = FrameShape.CLASSIC)) } }
         try {
             ui.onNodeWithText("Picture mode").performClick()
             ready()
@@ -286,16 +291,45 @@ class PlaybackTest {
                 Log.i("CrtTest", "${mode.name} blue MAE vs original = ${difference(original, changed)}")
                 previous = changed
             }
-            ui.onNodeWithContentDescription("Strength").performScrollTo()
-                .performSemanticsAction(SemanticsActions.SetProgress) { assertTrue(it(0f)) }
-            ready()
-            sample { difference(original, it) < .5 }
-            ui.runOnIdle { assertEquals(0, settings.picture.strength) }
-            ui.onNodeWithContentDescription("Strength")
-                .performSemanticsAction(SemanticsActions.SetProgress) { assertTrue(it(100f)) }
-            ready()
-            sample { difference(original, it) > .5 }
-            ui.onNodeWithText("Original", substring = false).performScrollTo().performClick()
+            if (ui.activity.tvDevice) {
+                ui.onNodeWithText(CrtMode.G200.title).performScrollTo().performClick()
+                ready()
+                ui.onNodeWithContentDescription("Strength").assertDoesNotExist()
+                ui.onNodeWithContentDescription("Corner falloff").assertDoesNotExist()
+                val toggle = ui.onNodeWithText("CRT").performScrollTo().assertIsOn()
+                toggle.performSemanticsAction(SemanticsActions.RequestFocus)
+                toggle.assertIsFocused()
+                key(KeyEvent.KEYCODE_DPAD_CENTER)
+                ready()
+                toggle.assertIsOff()
+                ui.runOnIdle {
+                    val restored = MainViewModel(ui.activity.application)
+                    assertFalse(restored.picture.filtered)
+                    assertEquals(CrtMode.G200, restored.lastCrt)
+                }
+                sample { difference(original, it) < .5 }
+                key(KeyEvent.KEYCODE_DPAD_CENTER)
+                ready()
+                toggle.assertIsOn()
+                sample { difference(original, it) > .5 }
+                ui.runOnIdle {
+                    assertEquals(CrtMode.G200, settings.picture.mode)
+                    assertFalse(vm.player!!.playWhenReady)
+                    assertEquals(5_000L, vm.player!!.currentPosition)
+                }
+                key(KeyEvent.KEYCODE_DPAD_CENTER)
+            } else {
+                ui.onNodeWithContentDescription("Strength").performScrollTo()
+                    .performSemanticsAction(SemanticsActions.SetProgress) { assertTrue(it(0f)) }
+                ready()
+                sample { difference(original, it) < .5 }
+                ui.runOnIdle { assertEquals(0, settings.picture.strength) }
+                ui.onNodeWithContentDescription("Strength")
+                    .performSemanticsAction(SemanticsActions.SetProgress) { assertTrue(it(100f)) }
+                ready()
+                sample { difference(original, it) > .5 }
+                ui.onNodeWithText("Original", substring = false).performScrollTo().performClick()
+            }
             ready()
             val restored = sample { difference(original, it) < .5 }
             Log.i("CrtTest", "Original restored MAE = ${difference(original, restored)}")
@@ -304,7 +338,7 @@ class PlaybackTest {
             ui.onNodeWithText("CMediaPlayer").assertIsDisplayed()
             ui.runOnIdle { assertNull(vm.player) }
         } finally {
-            ui.runOnUiThread { settings.change(before) }
+            ui.runOnUiThread { restorePicture(before) }
         }
     }
 
@@ -339,7 +373,7 @@ class PlaybackTest {
 
     @Test fun movingVideoSurvivesRecreationAndBackClosesPictureFirst() {
         val before = ui.runOnIdle {
-            settings.picture.also { settings.change(Picture(CrtMode.AFTERGLOW, shape = FrameShape.WIDE)) }
+            (settings.picture to settings.lastCrt).also { settings.change(Picture(CrtMode.AFTERGLOW, shape = FrameShape.WIDE)) }
         }
         try {
             ui.onNodeWithText("Picture mode").performClick()
@@ -359,7 +393,7 @@ class PlaybackTest {
             ui.runOnIdle { assertSame(player, vm.player) }
             sample()
         } finally {
-            ui.runOnUiThread { settings.change(before) }
+            ui.runOnUiThread { restorePicture(before) }
         }
     }
 }

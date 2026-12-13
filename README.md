@@ -76,13 +76,19 @@ Release builds show the short explanation and recovery controls. The build varia
 | Studio Monitor | Sharp sweep and fine dot mask |
 | Afterglow | Longer, time-dependent colored trails |
 
-**Strength** applies when released. At zero it bypasses CRT processing. Flat presets also offer up to 5% corner falloff in linear light. Settings carry over to the next video. To keep faces and circles correctly proportioned, use Source for properly tagged widescreen content even with a classic monitor preset.
+On **Google TV and Android TV**, open **Picture** and press OK on **CRT**. Off shows the original video and keeps the aspect setting. On recalls your last preset, starting with FD Trinitron. Selecting any preset also turns CRT on. TV uses full preset strength and no extra corner falloff.
+
+On **phones and tablets**, **Strength** applies when released. At zero it bypasses CRT processing. Flat presets also offer up to 5% corner falloff in linear light. Settings carry over to the next video. To keep faces and circles correctly proportioned, use Source for properly tagged widescreen content even with a classic monitor preset.
 
 ### Rendering details
 
-Media3 ExoPlayer feeds video to a native OpenGL ES effect. One shader program reads the current settings at frame boundaries, including Original, which takes a simple texture-sampling path. This avoids a separate screen capture or WebView. It still incurs GPU work. No device latency measurement is implied. For seekable video a paused preset change re-decodes the same position. For non-seekable streams the new settings appear with the next frame.
+Media3 ExoPlayer feeds video to a native OpenGL ES effect. One effect graph reads the current settings at frame boundaries. Original takes a simple texture-sampling path. This avoids a separate screen capture or WebView. It still incurs GPU work. No device latency measurement is implied. For seekable video a paused preset change re-decodes the same position. For non-seekable streams the new settings appear with the next frame.
 
-The flat models approximate a grille, electron beam and surrounding glow with highlight protection. The renderer adapts stripe pitch and scan density to the visible pixels. The pattern is intentionally enlarged on small displays. The model cannot reproduce a tube's physical brightness, exact slit count or sub-frame light decay. Small sources are processed at up to an HD working size. 1920×1080 and 1600×1200 inputs retain their source detail before display fitting. Afterglow adds two source-sized RGBA buffers, about 16 MiB at 1080p. Seeks and timestamp discontinuities reset history.
+The flat presets model the grille, beam, damper wires and highlight protection. On TV, FD Trinitron, G200, T966 and FW900 use a lighter shader. It samples the video once, interpolates between two beam widths and reads a precomputed grille and scanline table (15 KiB at 1080p). It approximates light with a square curve and omits bloom and color convergence. Phones and tablets retain the full sRGB model, bloom and convergence.
+
+For an authorized performance comparison, play the same moving clip at normal speed on the same TV. Let playback settle, then run `.\tools\measure-tv.ps1 -Serial <connected-tv-serial>` in PowerShell for each mode. Substitute the actual serial from `adb devices`. Compare three samples each for Original and FD. The script reads only video presentation times for CMediaPlayer. It requires a TV that exposes SurfaceFlinger latency counters. These intervals measure presentation cadence. Input latency needs a separate test. The OS may retain just the most recent frames in each interval.
+
+The renderer adapts stripe pitch and scan density to the visible pixels. The pattern is intentionally enlarged on small displays. The model cannot reproduce a tube's physical brightness, exact slit count or sub-frame light decay. Small sources are processed at up to an HD working size. 1920×1080 and 1600×1200 inputs retain their source detail before display fitting. Afterglow adds two source-sized RGBA buffers, about 16 MiB at 1080p. Seeks and timestamp discontinuities reset history.
 
 The effect works on SDR output. HDR output bypasses the CRT stage. Media3 can also tone-map HDR input into SDR. Video processor initialization or rendering failures trigger one attempt at direct playback. Protected content and device-specific decoder support are outside the verified paths.
 

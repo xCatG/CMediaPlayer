@@ -36,7 +36,7 @@ import com.cattailsw.mediaplayer.ui.theme.Paper
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
 fun ExoPlayerScreen(
-    playback: ExoHolderVM, title: String, picture: Picture, onChange: (Picture) -> Unit,
+    playback: ExoHolderVM, title: String, picture: Picture, lastCrt: CrtMode, onChange: (Picture) -> Unit,
     editing: Boolean, onEdit: (Boolean) -> Unit, onExit: () -> Unit
 ) {
     val current = playback.player ?: return
@@ -237,7 +237,7 @@ fun ExoPlayerScreen(
             }, onDismiss = { speedMenu = false })
         }
         if (editing) {
-            PicturePanel(picture, onChange, playback.directOnly, playback.hdrOutput, onDone = { onEdit(false) },
+            PicturePanel(picture, lastCrt, onChange, playback.directOnly, playback.hdrOutput, onDone = { onEdit(false) },
                 modifier = if (side) Modifier.align(Alignment.CenterEnd).width(paneWidth).fillMaxHeight()
                     else Modifier.align(Alignment.BottomCenter).height(paneHeight).fillMaxWidth())
         }

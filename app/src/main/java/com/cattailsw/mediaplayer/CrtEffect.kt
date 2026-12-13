@@ -82,6 +82,9 @@ private class CrtProgram(private val context: Context, private val effect: CrtEf
     private var output = Size.ZERO
     private val display = GlProgram(context, "crt_vertex.glsl", "crt_display.glsl")
     private var history: Afterglow? = null
+    private val tv = context.tvDevice
+    private var tvFlat: TvFlatProgram? = null
+    private var drawTvFlat = false
 
     private fun update(picture: Picture, view: Size) {
         val profile = preset(picture.mode)
@@ -99,7 +102,8 @@ private class CrtProgram(private val context: Context, private val effect: CrtEf
         display.setFloatUniform("uShift", profile.shift)
         display.setFloatsUniform("uControls",
             floatArrayOf(profile.scan, profile.mask, profile.bloom, profile.curveOrWire))
-        profile.tube?.let { configureTube(it, aspect, gridWidth, gridHeight) }
+        drawTvFlat = tv && profile.tube != null && picture.strength == 100 && picture.corners == 0
+        profile.tube?.let { configureTube(it, profile, aspect, gridWidth, gridHeight) }
         if (applied?.mode != picture.mode || applied?.strength != picture.strength) {
             val previous = history
             history = null
@@ -133,15 +137,22 @@ private class CrtProgram(private val context: Context, private val effect: CrtEf
         }
     }
 
-    private fun configureTube(tube: Tube, aspect: Float, width: Float, height: Float) {
+    private fun configureTube(tube: Tube, profile: Preset, aspect: Float, width: Float, height: Float) {
         val half = tube.width / (2f * tube.center)
         val taper = 1f - tube.center / tube.edge
         val power = if (tube.slits == 0) 3f else taper / (1f - tube.slits / (2f * half))
         val span = minOf(1f, aspect * tube.height / tube.width)
         // Magnify all pitches together when the finest grille (FW900) would alias.
         val density = minOf(1f, width / (2.5f * (fw900.width / fw900.center) * span))
-        display.setFloatsUniform("uTube", floatArrayOf(half * density, taper, power, span))
-        display.setFloatUniform("uWirePixels", .1f * height / minOf(tube.height, tube.width / aspect))
+        val geometry = floatArrayOf(half * density, taper, power, span)
+        val wire = .1f * height / minOf(tube.height, tube.width / aspect)
+        if (drawTvFlat) {
+            val program = tvFlat ?: TvFlatProgram(context).also { tvFlat = it }
+            program.configure(output, geometry, width, height, raster.height, profile, wire)
+        } else {
+            display.setFloatsUniform("uTube", geometry)
+            display.setFloatUniform("uWirePixels", wire)
+        }
     }
 
     override fun drawFrame(inputTexId: Int, presentationTimeUs: Long) {
@@ -150,7 +161,7 @@ private class CrtProgram(private val context: Context, private val effect: CrtEf
             val view = effect.viewport
             if (picture != applied || view != viewport) update(picture, view)
             val signal = history?.accumulate(inputTexId, presentationTimeUs, output) ?: inputTexId
-            display.drawQuad(signal)
+            if (drawTvFlat) tvFlat!!.draw(signal) else display.drawQuad(signal)
         } catch (e: Exception) {
             history?.reset()
             throw VideoFrameProcessingException.from(e, presentationTimeUs)
@@ -168,8 +179,48 @@ private class CrtProgram(private val context: Context, private val effect: CrtEf
     }
 
     override fun release() {
-        releaseAll({ history?.release() }, { display.delete() }, { super.release() })
+        releaseAll({ history?.release() }, { tvFlat?.release() }, { display.delete() }, { super.release() })
     }
+}
+
+/** Regenerate the two narrow rows only on a profile, raster or viewport change. */
+@UnstableApi
+private class TvFlatProgram(context: Context) {
+    private val program = GlProgram(context, "crt_vertex.glsl", "crt_tv_flat.glsl")
+    private val texture = IntArray(1)
+    private var grille: TvGrille? = null
+
+    fun configure(output: Size, tube: FloatArray, width: Float, height: Float,
+                  sourceHeight: Int, profile: Preset, wire: Float) {
+        if (texture[0] == 0) {
+            program.setQuad()
+            GLES20.glGenTextures(1, texture, 0)
+            GlUtil.checkGlError()
+        }
+        val table = grille?.takeIf { it.width == output.width && it.height == output.height }
+            ?: TvGrille(output.width, output.height).also { grille = it }
+        table.update(tube, width, height, sourceHeight, profile.mask, profile.scan, profile.curveOrWire, wire)
+        GlUtil.bindTexture(GLES20.GL_TEXTURE_2D, texture[0], GLES20.GL_LINEAR)
+        GLES20.glTexImage2D(
+            GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, table.length, 2, 0,
+            GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, table.bytes,
+        )
+        GlUtil.checkGlError()
+        // Media3 binds linear samplers. The shader addresses texel centers in both rows.
+        program.setSamplerTexIdUniform("uGrille", texture[0], 1)
+        program.setFloatsUniform("uScale",
+            floatArrayOf(output.width.toFloat() / table.length, output.height.toFloat() / table.length))
+    }
+
+    fun draw(input: Int) = program.drawQuad(input)
+
+    fun release() = releaseAll(
+        {
+            GLES20.glDeleteTextures(1, texture, 0)
+            GlUtil.checkGlError()
+        },
+        { program.delete() },
+    )
 }
 
 /** Two private, unwarped signal buffers. No borrowing input textures after drawFrame returns. */
