@@ -4,6 +4,8 @@ precision mediump sampler2D;
 varying highp vec2 vUv;
 uniform sampler2D uSignal;
 uniform sampler2D uGrille;
+uniform sampler2D uHalo;
+uniform vec3 uBloom;
 uniform highp vec2 uScale;
 
 void main() {
@@ -20,5 +22,10 @@ void main() {
     float extra = white * (upper - 1.0);
     float amount = room * inversesqrt(max(0.0001, room * room + extra * extra));
     vec3 gain = mix(vec3(1.0), mask.rgb * beam, amount);
-    gl_FragColor = vec4(signal.rgb * sqrt(max(gain * scan.a, vec3(0.0))), signal.a);
+    vec3 light = clamp(energy * gain * scan.a, 0.0, 1.0);
+    if (uBloom.r > 0.0) {
+        vec3 halo = texture2D(uHalo, vUv).rgb;
+        light += (1.0 - light) * uBloom * halo * halo;
+    }
+    gl_FragColor = vec4(sqrt(light), signal.a);
 }

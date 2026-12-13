@@ -27,6 +27,9 @@ class CrtEffect(
 ) : GlEffect {
     @Volatile var picture = initial
     @Volatile var viewport = Size.ZERO
+    @Volatile internal var workingSize = Size.ZERO
+    @Volatile internal var bloomActive = false
+    @Volatile internal var meter: FrameWindow? = null
 
     @Throws(VideoFrameProcessingException::class)
     override fun toGlShaderProgram(context: Context, useHdr: Boolean): GlShaderProgram {
@@ -120,12 +123,11 @@ private class CrtProgram(private val context: Context, private val effect: CrtEf
     override fun configure(inputWidth: Int, inputHeight: Int): Size {
         try {
             require(inputWidth > 0 && inputHeight > 0)
-            // Fit the long and short sides independently of orientation. Never shrink an HD source.
-            val scale = maxOf(
-                1.0,
-                minOf(1920.0 / maxOf(inputWidth, inputHeight), 1080.0 / minOf(inputWidth, inputHeight)),
-            )
-            output = Size((inputWidth * scale).roundToInt(), (inputHeight * scale).roundToInt())
+            val screen = context.resources.displayMetrics
+            val scale = workingScale(inputWidth, inputHeight, tv, screen.widthPixels, screen.heightPixels)
+            output = Size((inputWidth * scale).roundToInt().coerceAtLeast(1),
+                (inputHeight * scale).roundToInt().coerceAtLeast(1))
+            effect.workingSize = output
             raster = Size(inputWidth, inputHeight)
             effect.onRaster(raster)
             display.setQuad()
@@ -157,11 +159,14 @@ private class CrtProgram(private val context: Context, private val effect: CrtEf
 
     override fun drawFrame(inputTexId: Int, presentationTimeUs: Long) {
         try {
+            val meter = effect.meter
             val picture = effect.picture
             val view = effect.viewport
             if (picture != applied || view != viewport) update(picture, view)
             val signal = history?.accumulate(inputTexId, presentationTimeUs, output) ?: inputTexId
             if (drawTvFlat) tvFlat!!.draw(signal) else display.drawQuad(signal)
+            effect.bloomActive = drawTvFlat && tvFlat?.hasBloom == true
+            meter?.record(System.nanoTime())
         } catch (e: Exception) {
             history?.reset()
             throw VideoFrameProcessingException.from(e, presentationTimeUs)
@@ -185,10 +190,27 @@ private class CrtProgram(private val context: Context, private val effect: CrtEf
 
 /** Regenerate the two narrow rows only on a profile, raster or viewport change. */
 @UnstableApi
-private class TvFlatProgram(context: Context) {
+private class TvFlatProgram(private val context: Context) {
     private val program = GlProgram(context, "crt_vertex.glsl", "crt_tv_flat.glsl")
     private val texture = IntArray(1)
     private var grille: TvGrille? = null
+    private var bloom: TvBloom? = null
+    private var disabled = false
+    val hasBloom get() = bloom != null
+
+    private fun disableBloom() {
+        // Keep the TV grille operational if a driver cannot allocate a blur target.
+        disabled = true
+        val failed = bloom
+        bloom = null
+        try {
+            failed?.release()
+        } catch (_: VideoFrameProcessingException) {
+            // All cleanup actions have been attempted.
+        }
+        program.setFloatsUniform("uBloom", floatArrayOf(0f, 0f, 0f))
+        program.setSamplerTexIdUniform("uHalo", texture[0], 2)
+    }
 
     fun configure(output: Size, tube: FloatArray, width: Float, height: Float,
                   sourceHeight: Int, profile: Preset, wire: Float) {
@@ -210,15 +232,37 @@ private class TvFlatProgram(context: Context) {
         program.setSamplerTexIdUniform("uGrille", texture[0], 1)
         program.setFloatsUniform("uScale",
             floatArrayOf(output.width.toFloat() / table.length, output.height.toFloat() / table.length))
+        if (!disabled) {
+            try {
+                val glow = bloom ?: TvBloom().also { bloom = it }
+                glow.configure(context, output, profile.bloom)
+                val amount = profile.bloom
+                val tint = if (profile.tube?.slits != 0) floatArrayOf(amount, amount * .94f, amount * .86f)
+                    else floatArrayOf(amount, amount, amount)
+                program.setFloatsUniform("uBloom", tint)
+            } catch (_: Exception) {
+                disableBloom()
+            }
+        }
     }
 
-    fun draw(input: Int) = program.drawQuad(input)
+    fun draw(input: Int) {
+        bloom?.let {
+            try {
+                program.setSamplerTexIdUniform("uHalo", it.draw(input), 2)
+            } catch (_: Exception) {
+                disableBloom()
+            }
+        }
+        program.drawQuad(input)
+    }
 
     fun release() = releaseAll(
         {
             GLES20.glDeleteTextures(1, texture, 0)
             GlUtil.checkGlError()
         },
+        { bloom?.release() },
         { program.delete() },
     )
 }
@@ -316,12 +360,12 @@ private class Afterglow(context: Context, strength: Float) {
 }
 
 @UnstableApi
-private fun GlProgram.setQuad() {
+internal fun GlProgram.setQuad() {
     setBufferAttribute("aPosition", GlUtil.getNormalizedCoordinateBounds(), GlUtil.HOMOGENEOUS_COORDINATE_VECTOR_SIZE)
 }
 
 @UnstableApi
-private fun GlProgram.drawQuad(texture: Int) {
+internal fun GlProgram.drawQuad(texture: Int) {
     use()
     setSamplerTexIdUniform("uSignal", texture, 0)
     bindAttributesAndUniforms()
@@ -330,7 +374,7 @@ private fun GlProgram.drawQuad(texture: Int) {
 }
 
 @UnstableApi
-private fun releaseAll(vararg actions: () -> Unit) {
+internal fun releaseAll(vararg actions: () -> Unit) {
     var failure: VideoFrameProcessingException? = null
     for (action in actions) {
         try {

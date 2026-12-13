@@ -22,7 +22,7 @@ import kotlinx.coroutines.launch
 
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
-internal fun MediaInfoDialog(player: ExoPlayer, probe: MediaProbe, dismiss: () -> Unit) {
+internal fun MediaInfoDialog(player: ExoPlayer, probe: MediaProbe, playback: ExoHolderVM, dismiss: () -> Unit) {
     // Only sample while visible. Adaptive playback and track selection can change the format.
     val sections by produceState(initialValue = remember(player) { probe.snapshot(player) }, player) {
         while (true) {
@@ -30,11 +30,24 @@ internal fun MediaInfoDialog(player: ExoPlayer, probe: MediaProbe, dismiss: () -
             value = probe.snapshot(player)
         }
     }
-    InfoDialog("Media info", sections, dismiss)
+    val benchmark = playback.benchmark
+    val shown = benchmark.latest?.let { sections.take(1) + it + sections.drop(1) } ?: sections
+    val video = player.videoFormat != null
+    InfoDialog("Media info", shown, action = {
+        if (video || benchmark.running) {
+            TextButton({
+                if (benchmark.running) benchmark.cancel() else playback.startBenchmark()
+                dismiss()
+            }, Modifier.focusRing(), enabled = benchmark.running || playback.playing) {
+                Text(if (benchmark.running) "Stop" else "Benchmark")
+            }
+        }
+    }, dismiss = dismiss)
 }
 
 @Composable
-internal fun InfoDialog(title: String, sections: List<InfoSection>, dismiss: () -> Unit) {
+internal fun InfoDialog(title: String, sections: List<InfoSection>,
+                        action: (@Composable () -> Unit)? = null, dismiss: () -> Unit) {
     val close = remember { FocusRequester() }
     val scroll = rememberScrollState()
     val scope = rememberCoroutineScope()
@@ -61,6 +74,7 @@ internal fun InfoDialog(title: String, sections: List<InfoSection>, dismiss: () 
                     Symbol(Glyph.Info, Mint, Modifier.size(22.dp))
                     Text(title, Modifier.weight(1f).padding(start = 10.dp),
                         style = MaterialTheme.typography.titleLarge, color = Paper)
+                    action?.invoke()
                     TextButton(dismiss, Modifier.focusRequester(close).focusRing()) { Text("Close") }
                 }
                 HorizontalDivider(color = Mist.copy(alpha = .2f))

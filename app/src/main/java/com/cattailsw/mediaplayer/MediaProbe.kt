@@ -21,6 +21,19 @@ internal class MediaProbe(private val item: Playback) : AnalyticsListener {
     private var videoDecoder: String? = null
     private var audioDecoder: String? = null
 
+    val sourceLabel = when {
+        item.demo -> "Built-in demo"
+        item.castId != null -> "Cast"
+        item.source != null -> "SMB"
+        item.dlna != null -> "DLNA"
+        type == C.CONTENT_TYPE_HLS -> "HLS"
+        !progressive -> "Adaptive stream"
+        item.uri.scheme == "https" -> "HTTPS"
+        item.uri.scheme == "http" -> "HTTP"
+        item.uri.scheme == "content" -> "Document"
+        else -> "Local file"
+    }
+
     fun observe(factory: DataSource.Factory): DataSource.Factory {
         // Playlist and segment lengths have no bearing on the size of a whole presentation.
         if (!progressive) return factory
@@ -80,21 +93,9 @@ internal class MediaProbe(private val item: Playback) : AnalyticsListener {
         val size = if (file) length ?: documentLength ?: item.dlna?.sizeBytes else null
         val duration = player.contentDuration
         val serverRate = item.dlna?.bitrateBps
-        val source = when {
-            item.demo -> "Built-in demo"
-            item.castId != null -> "Cast"
-            item.source != null -> "SMB"
-            item.dlna != null -> "DLNA"
-            type == C.CONTENT_TYPE_HLS -> "HLS"
-            !progressive -> "Adaptive stream"
-            item.uri.scheme == "https" -> "HTTPS"
-            item.uri.scheme == "http" -> "HTTP"
-            item.uri.scheme == "content" -> "Document"
-            else -> "Local file"
-        }
         return buildList {
             add(section("Media") {
-                row("Source", source)
+                row("Source", sourceLabel)
                 if (type == C.CONTENT_TYPE_HLS && item.dlna != null) row("Stream", "HLS")
                 row("Container", containerName(video?.containerMimeType ?: audio?.containerMimeType))
                 row("Duration", if (live) "Live" else MediaInfoText.duration(duration))

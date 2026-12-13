@@ -210,6 +210,12 @@ fun ExoPlayerScreen(
                 }
             }
         }
+        playback.benchmark.message?.takeIf { !editing && !infoOpen && playback.problem == null }?.let {
+            Text(it, Modifier.align(Alignment.TopCenter).padding(top = if (controls) 70.dp else 12.dp)
+                .background(Ink.copy(alpha = .87f), MaterialTheme.shapes.small)
+                .padding(horizontal = 12.dp, vertical = 7.dp), color = Mint,
+                style = MaterialTheme.typography.labelLarge)
+        }
         val castError = playback.cast.error
         if (castError != null) {
             val closeError = { chooseCast = false; playback.cast.error = null }
@@ -220,7 +226,7 @@ fun ExoPlayerScreen(
         }
         if (infoOpen && playback.problem == null) {
             playback.probe?.let { probe ->
-                MediaInfoDialog(current, probe) {
+                MediaInfoDialog(current, probe, playback) {
                     infoOpen = false
                     view?.showController()
                     restoreInfoFocus = tv

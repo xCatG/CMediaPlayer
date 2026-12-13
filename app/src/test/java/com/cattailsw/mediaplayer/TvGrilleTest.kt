@@ -40,6 +40,16 @@ class TvGrilleTest {
         }
     }
 
+    @Test fun matchTheTvOutputWithoutThrowingAwayMobileOrNativeUhdDetail() {
+        assertEquals(1.0, workingScale(1600, 1200, true, 1920, 1080), .00001)
+        assertEquals(.5, workingScale(3840, 2160, true, 1920, 1080), .00001)
+        assertEquals(.5, workingScale(2160, 3840, true, 1920, 1080), .00001)
+        assertEquals(1.0, workingScale(3840, 2160, true, 3840, 2160), .00001)
+        assertEquals(1.0, workingScale(3840, 2160, false, 1920, 1080), .00001)
+        assertEquals(1.0, workingScale(1920, 1080, true, 1920, 1080), .00001)
+        assertEquals(3.0, workingScale(480, 360, true, 1920, 1080), .00001)
+    }
+
     @Test fun tvRecoversLastPresetWithoutRestoringInvisibleSliders() {
         val saved = Picture(CrtMode.T966, 14, 95, FrameShape.CLASSIC)
         assertEquals(Picture(CrtMode.T966, shape = FrameShape.CLASSIC), saved.forTv())

@@ -3,6 +3,16 @@ package com.cattailsw.mediaplayer
 import java.nio.ByteBuffer
 import kotlin.math.*
 
+// SDR working buffer. Preserve mobile detail and avoid a UHD intermediate when
+// the TV app only owns a Full HD surface. Keep the output stable across mode switches.
+internal fun workingScale(w: Int, h: Int, tv: Boolean, screenWidth: Int, screenHeight: Int): Double {
+    val fit = min(1920.0 / max(w, h), 1080.0 / min(w, h))
+    if (!tv || max(w, h) <= 1920 || fit >= 1.0) return max(1.0, fit)
+    val screenFit = min(max(screenWidth, screenHeight).toDouble() / max(w, h),
+        min(screenWidth, screenHeight).toDouble() / min(w, h))
+    return max(fit, min(1.0, screenFit))
+}
+
 // Two rows of RGBA8, independent of video content. A full HD frame needs 15 KiB.
 // The first row integrates the aperture at each column. The second stores two
 // luminance endpoints for the scan profile, its peak bound and the damper wires.

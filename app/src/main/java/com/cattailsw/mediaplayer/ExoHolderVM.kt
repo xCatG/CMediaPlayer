@@ -54,6 +54,11 @@ class ExoHolderVM(app: Application) : AndroidViewModel(app) {
     private var failedVideoDecoder: String? = null
     private val main = Handler(Looper.getMainLooper())
     private var effect: CrtEffect? = null
+    internal val benchmark = PlaybackBenchmark(app)
+
+    internal fun startBenchmark() {
+        benchmark.start(player ?: return, effect, hdrOutput, probe ?: return)
+    }
     private var stopped = false
     val shouldPlay get() = resume || player?.playWhenReady == true
     var hdrOutput by mutableStateOf(false)
@@ -69,6 +74,7 @@ class ExoHolderVM(app: Application) : AndroidViewModel(app) {
         override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying }
 
         override fun onPlayerError(error: PlaybackException) {
+            benchmark.cancel(silent = true)
             val current = player ?: return
             val item = media ?: return
             val skipEffect = !directOnly &&
@@ -140,7 +146,12 @@ class ExoHolderVM(app: Application) : AndroidViewModel(app) {
         // Install once before prepare. Each callback is scoped to this player.
         if (!direct) {
             val crt = CrtEffect(picture,
-                onHdr = { hdr -> main.post { if (player === next) hdrOutput = hdr } },
+                onHdr = { hdr -> main.post {
+                    if (player === next && hdrOutput != hdr) {
+                        benchmark.cancel()
+                        hdrOutput = hdr
+                    }
+                } },
                 onRaster = { size -> main.post { if (player === next) raster = size } })
             effect = crt
             next.setVideoEffects(listOf(crt))
@@ -152,13 +163,16 @@ class ExoHolderVM(app: Application) : AndroidViewModel(app) {
     }
 
     fun viewport(width: Int, height: Int) {
-        effect?.viewport = Size(width, height)
+        val bounds = Size(width, height)
+        if (effect?.viewport != bounds) benchmark.cancel()
+        effect?.viewport = bounds
     }
 
     fun applyPicture(picture: Picture) {
         val current = player ?: return
         val crt = effect ?: return
         if (crt.picture == picture) return
+        benchmark.cancel()
         crt.picture = picture
         if (!current.playWhenReady && current.isCurrentMediaItemSeekable && current.videoFormat != null) {
             // A same-millisecond seek is a no-op in ExoPlayerImplInternal. Seek away
@@ -187,6 +201,7 @@ class ExoHolderVM(app: Application) : AndroidViewModel(app) {
     }
 
     fun close() {
+        benchmark.cancel(silent = true)
         cast.clearItem()
         if (media?.castId != null) castPlayerChanged?.invoke(null)
         player?.removeListener(listener)

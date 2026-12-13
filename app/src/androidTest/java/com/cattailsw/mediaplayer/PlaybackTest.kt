@@ -258,6 +258,75 @@ class PlaybackTest {
         settings.change(before.first)
     }
 
+    @Test fun benchmarkTracksPlaybackAcrossDemoLoopAndCancelsOnPause() {
+        val before = ui.runOnIdle {
+            (settings.picture to settings.lastCrt).also { settings.change(Picture(CrtMode.FD)) }
+        }
+        val tv = ui.activity.tvDevice
+        try {
+            ui.onNodeWithText("Night train").performClick()
+            ready()
+            ui.waitUntil(6_000) { ui.runOnUiThread { vm.playing && vm.player!!.currentPosition >= 350 } }
+            val original = ui.runOnIdle { vm.player!! }
+            fun info() {
+                ui.runOnIdle { view.showController() }
+                ui.onNodeWithContentDescription("Media info").performClick()
+            }
+            info()
+            if (tv) {
+                // Wait until the dialog has taken focus before injecting a key into its window.
+                ui.onNodeWithText("Close").assertIsFocused()
+                key(KeyEvent.KEYCODE_DPAD_LEFT)
+                ui.onNodeWithText("Benchmark").assertIsFocused()
+                key(KeyEvent.KEYCODE_DPAD_CENTER)
+            } else ui.onNodeWithText("Benchmark").performClick()
+            ui.onNodeWithText("Media info").assertDoesNotExist()
+            ui.runOnIdle {
+                assertTrue(vm.benchmark.running)
+                vm.startBenchmark() // duplicate start must be inert
+            }
+            ui.waitUntil(25_000) { ui.runOnUiThread { !vm.benchmark.running } }
+            val summary = ui.runOnIdle {
+                assertSame(original, vm.player)
+                assertTrue(original.playWhenReady)
+                assertFalse(vm.directOnly)
+                requireNotNull(vm.benchmark.latest).rows.toMap()
+            }
+            assertEquals(if (tv) "FD Trinitron + bloom" else "FD Trinitron", summary["Picture"])
+            assertEquals("1440 × 1080", summary["Processing"])
+            assertTrue(summary.getValue("Throughput").substringBefore(" ").toDouble() > 0)
+            assertNotNull(summary["GL median / p95"])
+            assertNotNull(summary["Decoder drops"])
+            val log = ui.activity.getSharedPreferences("playback_benchmarks", 0).getString("runs", null)!!
+            val runs = org.json.JSONArray(log)
+            assertTrue(runs.length() in 1..20)
+            val last = runs.getJSONObject(runs.length() - 1)
+            assertTrue(last.getLong("elapsedMs") >= 15_000)
+            assertTrue(last.getInt("glFrames") > 0)
+            assertEquals("Built-in demo", last.getString("source"))
+            assertFalse(log.contains("Night train") || log.contains("android.resource") || log.contains("://"))
+            info()
+            ui.onNodeWithText("Last benchmark").assertExists()
+            ui.onNodeWithText("Benchmark").performClick()
+            ui.runOnIdle {
+                assertTrue(vm.benchmark.running)
+            }
+            ui.waitUntil(6_000) {
+                ui.runOnUiThread { vm.benchmark.message?.endsWith(" s") == true }
+            }
+            ui.runOnIdle {
+                original.pause()
+            }
+            ui.waitUntil(3_000) { ui.runOnUiThread { !vm.benchmark.running } }
+            ui.runOnIdle {
+                assertFalse(original.playWhenReady)
+                assertEquals(log, ui.activity.getSharedPreferences("playback_benchmarks", 0).getString("runs", null))
+            }
+        } finally {
+            ui.runOnUiThread { restorePicture(before) }
+        }
+    }
+
     @Test fun switchAllModesOnTheSamePausedFrame() {
         val before = ui.runOnIdle { (settings.picture to settings.lastCrt).also { settings.change(Picture(shape = FrameShape.CLASSIC)) } }
         try {
