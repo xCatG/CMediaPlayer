@@ -20,8 +20,8 @@ android {
         targetSdk = 37
         manifestPlaceholders["castConnectEnabled"] = castAppId.isNotEmpty() && castAppId != "CC1AD845"
         buildConfigField("String", "CAST_APP_ID", "\"$castAppId\"")
-        versionCode = 3
-        versionName = "2.1"
+        versionCode = 4
+        versionName = "0.2.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     compileOptions {

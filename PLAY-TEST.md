@@ -1,11 +1,11 @@
-# CMediaPlayer 2.1 internal test plan
+# CMediaPlayer 0.2.1 internal test plan
 
-This plan covers internal testing only. No Google Play listing, key or test track has been created for this build.
+This plan covers internal testing only. Confirm track status in Play Console before uploading.
 
 ## Before the first upload
 
-1. Confirm the developer account and whether `com.cattailsw.mediaplayer` is already registered or has a previous signing identity. Preserve the existing package for updates. Check that version code 3 is unused. The current minimum is Android 9. On older TVs, check the Android version in About.
-2. Choose the upload key together and keep the keystore, passwords and backup outside Git. Configure [Play App Signing](https://developer.android.com/studio/publish/app-signing) for the intended app. Build a signed bundle from the reviewed commit and verify the signature before upload. The local release bundle is unsigned. The debug APK uses a development key. A Play build signed with a different key cannot replace it in place. Avoid removing any installation without first protecting user data and getting approval.
+1. Confirm the developer account and whether `com.cattailsw.mediaplayer` is already registered or has a previous signing identity. Preserve the existing package for updates. Check that version code 4 is unused. The current minimum is Android 9. On older TVs, check the Android version in About.
+2. Keep the existing upload key, password and backup outside Git. Retain Google-managed [Play App Signing](https://developer.android.com/studio/publish/app-signing). Gradle produces an unsigned release bundle. Sign a separate copy with the upload key and verify its signature, package and version before upload. The debug APK uses a development key. A Play build signed with a different key cannot replace it in place. Avoid removing any installation without first protecting user data and getting approval.
 3. Review the listing drafts and [asset requirements](https://support.google.com/googleplay/android-developer/answer/9866151?hl=en). Run `tools/prepare-play-art.ps1` for the 512×512 icon, 1024×500 graphic and 1280×720 TV banner. Use actual app screenshots of the demo. No personal filenames, addresses or server names should appear. The launcher banner in the package is a separate resource.
 4. Review privacy, app access, content rating, audience and data safety declarations against the exact release and its dependencies. Draft facts for review appear below. Use the [Android TV distribution checklist](https://developer.android.com/training/tv/publishing/distribute) for the TV form factor, listing, TV screenshot, banner, opt-in and quality review.
 5. With explicit authorization, use [Play Console internal testing](https://support.google.com/googleplay/android-developer/answer/9845334?hl=en) with the intended test accounts. Check the Play device catalog for TV eligibility. Opt in with the same Google account used on the TV and verify install from Play. Do not promote beyond internal testing.
