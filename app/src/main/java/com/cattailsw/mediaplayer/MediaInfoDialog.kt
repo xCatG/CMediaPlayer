@@ -1,5 +1,6 @@
 package com.cattailsw.mediaplayer
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -52,7 +53,8 @@ internal fun InfoDialog(title: String, sections: List<InfoSection>,
     val scroll = rememberScrollState()
     val scope = rememberCoroutineScope()
     Dialog(onDismissRequest = dismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(color = Panel, shape = MaterialTheme.shapes.extraLarge,
+        Surface(color = Panel, shape = MaterialTheme.shapes.medium,
+            border = BorderStroke(1.dp, Outline.copy(alpha = .4f)),
             modifier = Modifier.padding(16.dp).widthIn(max = 500.dp).fillMaxWidth()
                 .onPreviewKeyEvent { event ->
                     val step = when (event.key) {
@@ -69,11 +71,11 @@ internal fun InfoDialog(title: String, sections: List<InfoSection>,
                     true
                 }) {
             Column {
-                Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+                Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Symbol(Glyph.Info, Mint, Modifier.size(22.dp))
-                    Text(title, Modifier.weight(1f).padding(start = 10.dp),
-                        style = MaterialTheme.typography.titleLarge, color = Paper)
+                    Text(title, Modifier.weight(1f).padding(start = 8.dp),
+                        style = MaterialTheme.typography.titleMedium, color = Paper)
                     action?.invoke()
                     TextButton(dismiss, Modifier.focusRequester(close).focusRing()) { Text("Close") }
                 }
@@ -82,7 +84,7 @@ internal fun InfoDialog(title: String, sections: List<InfoSection>,
                     .padding(horizontal = 20.dp, vertical = 14.dp)) {
                     sections.forEachIndexed { index, section ->
                         if (index > 0) {
-                            Spacer(Modifier.height(14.dp))
+                            HorizontalDivider(Modifier.padding(vertical = 14.dp), color = Mist.copy(alpha = .18f))
                             Text(section.heading, color = Mint, style = MaterialTheme.typography.titleMedium)
                             Spacer(Modifier.height(4.dp))
                         }

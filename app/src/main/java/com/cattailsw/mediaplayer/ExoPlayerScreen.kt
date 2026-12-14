@@ -4,7 +4,11 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.SurfaceView
 import android.widget.FrameLayout
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.background
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -26,16 +30,14 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import androidx.media3.common.util.Size
-import com.cattailsw.mediaplayer.ui.theme.Ink
-import com.cattailsw.mediaplayer.ui.theme.Mint
-import com.cattailsw.mediaplayer.ui.theme.Mist
-import com.cattailsw.mediaplayer.ui.theme.Paper
+import com.cattailsw.mediaplayer.ui.theme.*
 
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
@@ -62,6 +64,8 @@ fun ExoPlayerScreen(
     val options = remember { FocusRequester() }
     var focusOptions by remember { mutableStateOf(false) }
     val tv = isTelevision()
+    var toolbarFocused by remember { mutableStateOf(false) }
+    var toolbarHeight by remember { mutableIntStateOf(0) }
     val item = playback.media
     val canCast = remember(item, tv) {
         castEligible(item, tv)
@@ -96,7 +100,7 @@ fun ExoPlayerScreen(
                 restoreInfoFocus = false
             } else if (tv) {
                 it.showController()
-                it.focusTransport()
+                if (!toolbarFocused) it.focusTransport()
             }
         }
     }
@@ -113,6 +117,7 @@ fun ExoPlayerScreen(
         }
     }
     BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
+        val bannerTop = if (controls && !editing) with(LocalDensity.current) { toolbarHeight.toDp() } else 12.dp
         val side = maxWidth > maxHeight && maxWidth >= 540.dp
         val paneWidth = if (side && editing) minOf(maxWidth * .46f, 360.dp) else 0.dp
         val paneHeight = if (!side && editing) maxHeight * .56f else 0.dp
@@ -135,6 +140,7 @@ fun ExoPlayerScreen(
                         setShowPreviousButton(false)
                         setShowNextButton(false)
                         setShowSubtitleButton(true)
+                        styleTransport()
                         setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
                         if (tv) setControllerAnimationEnabled(false)
                         controllerShowTimeoutMs = 3000
@@ -150,6 +156,9 @@ fun ExoPlayerScreen(
                     },
                 onRelease = { it.bind(null) },
                 update = { view ->
+                    // Media3's idle timer cannot see focus in the separate Compose toolbar.
+                    val timeout = if (tv && toolbarFocused) 0 else 3000
+                    if (view.controllerShowTimeoutMs != timeout) view.controllerShowTimeoutMs = timeout
                     view.editing = editing
                     view.bind(current)
                     view.aspect = ratio ?: when {
@@ -173,7 +182,7 @@ fun ExoPlayerScreen(
                 }
             )
             if (playback.problem == null && !editing && feedback == null && playback.benchmark.message == null) {
-                notice?.let { CodecBanner(it, controls) }
+                notice?.let { CodecBanner(it, controls, bannerTop) }
             }
             feedback?.let {
                 Text(it, Modifier.background(Ink.copy(alpha = .88f), MaterialTheme.shapes.medium)
@@ -185,7 +194,7 @@ fun ExoPlayerScreen(
                 Column(Modifier.fillMaxSize().background(Color.Black).padding(16.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center) {
-                    Text("Unable to play this media", style = MaterialTheme.typography.titleMedium)
+                    Text("Unable to play this media", color = ErrorRed, style = MaterialTheme.typography.titleMedium)
                     Text(problem, color = Mist, style = MaterialTheme.typography.bodyMedium,
                         textAlign = TextAlign.Center)
                     notice?.takeIf { it.message != problem }?.let {
@@ -204,37 +213,67 @@ fun ExoPlayerScreen(
                     if (tv) TvFocus(retry)
                 }
             } else if ((controls || speedMenu || infoOpen) && !editing) {
-                Row(Modifier.align(Alignment.TopCenter).fillMaxWidth().background(
-                    Brush.verticalGradient(listOf(Color(0xD9000000), Color.Transparent))
-                ).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onExit, Modifier.focusRing().semantics { contentDescription = "Back" }) {
-                        Symbol(Glyph.Back, Paper, Modifier.size(24.dp))
-                    }
-                    Text(title, Modifier.weight(1f).padding(horizontal = 6.dp), maxLines = 1,
-                        overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
-                    if (zoom > 1f) {
-                        TextButton({ view?.resetZoom() },
+                val stack = !tv && this@BoxWithConstraints.maxHeight > 400.dp &&
+                    (this@BoxWithConstraints.maxWidth < (if (canCast || zoom > 1f) 440.dp else 370.dp) ||
+                        LocalDensity.current.fontScale > 1.25f)
+                Column(Modifier.align(Alignment.TopCenter).fillMaxWidth()
+                    .onSizeChanged { toolbarHeight = it.height }
+                    .onFocusChanged { toolbarFocused = it.hasFocus }.focusGroup()
+                    .background(
+                    Brush.verticalGradient(listOf(Color(0xE5000000), Color(0x99000000), Color.Transparent))
+                ).padding(horizontal = if (tv) 32.dp else 10.dp, vertical = if (tv) 20.dp else 8.dp)) {
+                    val actions = @Composable {
+                        if (zoom > 1f) TextButton({ view?.resetZoom() },
                             Modifier.semantics { contentDescription = "Reset zoom" }) { Text("Fit") }
-                    }
-                    if (canCast) CastButton { chooseCast = true }
-                    IconButton({ infoOpen = true }, Modifier.focusRequester(infoFocus).focusRing()
-                        .semantics { contentDescription = "Media info" }) {
-                        Symbol(Glyph.Info, Paper, Modifier.size(24.dp))
-                    }
-                    TextButton({ speedMenu = true }, Modifier.focusRequester(options).focusRing()
-                        .semantics { contentDescription = "Playback speed" }, enabled = canChangeSpeed) {
-                        Text(speedLabel(speed), fontSize = 16.sp)
-                    }
-                    FilledTonalButton({ onEdit(true) }, Modifier.focusRing(), contentPadding = PaddingValues(horizontal = 12.dp)) {
-                        Symbol(Glyph.Adjust, Mint, Modifier.size(18.dp))
+                        if (canCast) CastButton { chooseCast = true }
+                        IconButton({ infoOpen = true }, Modifier.focusRequester(infoFocus).focusRing()
+                            .semantics { contentDescription = "Media info" }) {
+                            Symbol(Glyph.Info, Paper, Modifier.size(24.dp))
+                        }
+                        OutlinedButton({ speedMenu = true },
+                            Modifier.focusRequester(options).focusRing()
+                                .semantics { contentDescription = "Playback speed" },
+                            enabled = canChangeSpeed, contentPadding = PaddingValues(horizontal = 12.dp),
+                            colors = ButtonDefaults.outlinedButtonColors(containerColor = Panel, contentColor = Mint),
+                            border = BorderStroke(1.dp, Outline.copy(.55f))) {
+                            Text(speedLabel(speed), fontSize = 16.sp, maxLines = 1)
+                        }
                         Spacer(Modifier.width(8.dp))
-                        Text("Picture")
+                        FilledTonalButton({ onEdit(true) }, Modifier.focusRing(),
+                            contentPadding = PaddingValues(horizontal = 12.dp)) {
+                            Symbol(Glyph.Adjust, Mint, Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Picture", maxLines = 1)
+                        }
                     }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onExit, Modifier.focusRing().semantics { contentDescription = "Back" }) {
+                            Symbol(Glyph.Back, Paper, Modifier.size(24.dp))
+                        }
+                        Text(title, Modifier.weight(1f).padding(horizontal = 6.dp), maxLines = 1,
+                            overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
+                        if (tv && !playback.directOnly && !playback.hdrOutput) {
+                            FilledTonalButton({
+                                if (canSwitchVideoRoute(current.isCurrentMediaItemSeekable,
+                                        current.isCurrentMediaItemLive, current.isCurrentMediaItemDynamic)) {
+                                    onChange(picture.copy(mode = if (picture.filtered) CrtMode.ORIGINAL else lastCrt))
+                                } else onEdit(true)
+                            }, Modifier.focusRing(),
+                                colors = ButtonDefaults.filledTonalButtonColors(
+                                    containerColor = if (picture.filtered) SelectedRow else Panel,
+                                    contentColor = if (picture.filtered) Mint else Mist)) {
+                                Text(if (picture.filtered) "CRT on · ${picture.mode.title}" else "CRT off")
+                            }
+                        }
+                        if (!stack) actions()
+                    }
+                    if (stack) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically) { actions() }
                 }
             }
         }
         playback.benchmark.message?.takeIf { !editing && !infoOpen && playback.problem == null }?.let {
-            Text(it, Modifier.align(Alignment.TopCenter).padding(top = if (controls) 70.dp else 12.dp)
+            Text(it, Modifier.align(Alignment.TopCenter).padding(top = bannerTop)
                 .background(Ink.copy(alpha = .87f), MaterialTheme.shapes.small)
                 .padding(horizontal = 12.dp, vertical = 7.dp), color = Mint,
                 style = MaterialTheme.typography.labelLarge)
@@ -275,7 +314,7 @@ fun ExoPlayerScreen(
 }
 
 @Composable
-private fun BoxScope.CodecBanner(notice: CodecNotice, controls: Boolean) {
+private fun BoxScope.CodecBanner(notice: CodecNotice, controls: Boolean, bannerTop: Dp) {
     // A video with unsupported sound should remain watchable. Show the explanation
     // again with the controls. With no picture, keep the message on the empty screen.
     var firstShow by remember(notice) { mutableStateOf(true) }
@@ -288,13 +327,13 @@ private fun BoxScope.CodecBanner(notice: CodecNotice, controls: Boolean) {
     if (!notice.noPicture && !firstShow && !controls) return
     val centered = notice.noPicture && !controls
     Column(Modifier.align(if (centered) Alignment.Center else Alignment.TopCenter)
-        .padding(horizontal = 16.dp, vertical = if (controls) 68.dp else 16.dp)
+        .padding(horizontal = 16.dp).padding(top = bannerTop, bottom = 12.dp)
         .widthIn(max = 440.dp)
         .background(Ink.copy(alpha = .94f), MaterialTheme.shapes.medium)
         .padding(horizontal = 18.dp, vertical = 10.dp)
         .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
         horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(notice.title, color = Mint, style = MaterialTheme.typography.titleMedium)
+        Text(notice.title, color = Amber, style = MaterialTheme.typography.titleMedium)
         Text(notice.message, color = Paper,
             style = MaterialTheme.typography.bodyMedium.copy(lineBreak = LineBreak.Heading),
             textAlign = TextAlign.Center)

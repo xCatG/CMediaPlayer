@@ -13,7 +13,7 @@ Use the same trusted Wi-Fi network for the PC and Streamer. Android TV 13 and la
 ```
 
 3. Enter the pairing screen’s IPv4 address and port together, e.g. `192.168.1.20:41234`. Type the temporary code into ADB at its prompt. Back on the main Wireless debugging page, enter that page’s address and port. The port usually differs. The script checks the selected device for Android TV support and asks before installing on hardware. It opens the app after a successful install.
-4. Allow LAN access if Android asks and use **Media servers** to test browsing and playback. Turn off Wireless debugging when finished. No Cast registration is needed for the TV app’s own controls.
+4. Allow LAN access if Android asks and use **Network → Search for servers** to test browsing and playback. Turn off Wireless debugging when finished. No Cast registration is needed for the TV app’s own controls.
 
 Use `-PairOnly` to stop after connecting. For an already connected target, use `-Serial` with the exact serial from `adb devices`. The interactive address prompts accept private IPv4 home networks. An installation signed with a different key requires a compatible build. This tool does not uninstall or clear data.
 

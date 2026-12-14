@@ -1,13 +1,13 @@
 # CMediaPlayer
 
-A local-first Android audio and video player with an optional CRT display simulator. Browse a DLNA server or SMB share on Google TV, Android TV, phones and tablets. Open local media through the mobile document picker or choose CMediaPlayer from another app. No player account, ads, analytics or automatic library scan.
+A local-first Android audio and video player with an optional CRT display simulator. Browse a DLNA server or SMB share on Google TV, Android TV, phones and tablets. Open local media through the system document picker where available or choose CMediaPlayer from another app. No player account, ads, analytics or automatic library scan.
 
 ![Night train demo](app/src/main/res/drawable-nodpi/night_train.webp)
 
 ## Try it
 
-1. Tap **Picture mode** on the home screen to compare presets on the bundled, silent 12-second *Night train* loop. Tap the cover for normal demo playback.
-2. On phones or tablets, choose **Open media** to play your own file. On TV, choose **Media servers**, **SMB share** or **Open URL**. Tap the player to reveal transport controls, subtitles and **Picture**. The preview stays visible above the settings on narrow screens and beside them on wider landscape screens.
+1. Tap **Picture mode** on the home screen to compare presets on the bundled, silent 12-second *Night train* loop. Tap the cover or the collapsed **Night train** row for normal demo playback.
+2. Choose **Open media** to use the system file picker. On TVs this option appears only when a picker is available. Choose **Network** for DLNA and SMB or **Stream URL** for a direct link. Tap the player to reveal transport controls, subtitles and **Picture**. The preview stays visible above the settings on narrow screens and beside them on wider landscape screens.
 3. Leave **Source** selected to honor the video's aspect ratio. **4:3** and **16:9** stretch the picture to the chosen shape, which can correct incorrectly tagged material. **Done** or Back closes the panel. Back again stops playback and returns to the home screen or the calling app.
 
 The app saves picture preferences and keeps a small HTTP cache. It does not build a playback history. The picker grants access to the selected document. Android may reject raw file paths from another app. Send an ACTION_VIEW intent with a media MIME type, a content URI and a temporary read grant. Existing HTTP and HTTPS playback remains available, including HLS. Prefer HTTPS where available. The app retains HTTP support for local media servers.
@@ -18,7 +18,7 @@ For wireless sideloading, sending DLNA or web streams from the phone, and settin
 
 ### SMB shared folders
 
-Choose **SMB share** on any device. Enter a server and share name such as `smb://nas/video`, `nas/video/Recordings` or `\\nas\video`. Use the private IP if the server name does not resolve. Use the name of the exported share, which can differ from a DLNA category or a disk path. Enter your NAS or PC username and password in the separate fields. Domain users can enter `DOMAIN\user`. Choose **Connect as guest** only for a share configured for guest access.
+Choose **Network → Add folder** on any device. Enter a server and share name such as `smb://nas/video`, `nas/video/Recordings` or `\\nas\video`. Use the private IP if the server name does not resolve. Use the name of the exported share, which can differ from a DLNA category or a disk path. Enter your NAS or PC username and password in the separate fields. Domain users can enter `DOMAIN\user`. Choose **Connect as guest** only for a share configured for guest access.
 
 The browser lists folders and supported audio and video extensions directly over SMB 2 or 3. It needs no DLNA index. Select a file to stream it through the usual player, including seeking and CRT effects. Back returns to the selection. **Disconnect** or Back from the root clears the session. Reconnect after switching networks or restarting the app.
 
@@ -26,11 +26,11 @@ Use a trusted LAN and an account limited to read access. The client requests rea
 
 ### DLNA media servers
 
-On Google TV or Android TV, launch **CMediaPlayer** and press OK on **Media servers**. On a phone or tablet, the same button sits under **Open media**. The app searches for DLNA servers only when you ask. On Android 17, allow nearby-device access when prompted. Denying it leaves local files and the demo usable.
+Choose **Network → Search for servers**. On Google TV or Android TV, press OK twice from Home. The app searches for DLNA servers only when you ask. On Android 17, allow nearby-device access when prompted. Denying it leaves local files and the demo usable.
 
 1. On a Synology NAS, run **Media Server** and make sure the recordings folder is indexed for video. See [Synology’s Media Server guide](https://kb.synology.com/index.php/en-global/DSM/help/MediaServer/application_mediaserver_general). On a PC, use a DLNA media server with the recording included in its library. A shared Windows folder by itself uses a different protocol.
-2. Connect the player and server to the same trusted network. Pick the server, open folders and select a video. **Load more** asks for the next page. Back returns to the same folder and selection. The TV streams the media without needing a file transfer.
-3. If the server is missing, check indexing, server access rules and guest network isolation, then choose **Search again**. **Add server** accepts the full UPnP device description XML URL with the server’s private IPv4 address. The NAS management page and a Windows share path won’t work here. Use **Open URL** for a direct HTTP, HTTPS or HLS media link instead.
+2. Connect the player and server to the same trusted network. Pick the server, open folders and select a video. **Search this folder** filters the loaded rows. Choose **Load more** to include the next page. Phones have All, Folders and Media filters. Wide layouts separate folders and media when both are present. Back returns to the same folder, selection and search. The TV streams the media without needing a file transfer.
+3. If the server is missing, check indexing, server access rules and guest network isolation, then choose **Search again**. **Add server** accepts the full UPnP device description XML URL with the server’s private IPv4 address. The NAS management page and a Windows share path won’t work here. Use **Stream URL** for a direct HTTP, HTTPS or HLS media link instead.
 
 **Empty folders**. If the server reports zero entries, check which folders the server indexes for video and which ones it shares with DLNA clients. On Synology, open **Control Panel → Indexing Service → Media Indexing → Indexed Folder**. When indexing is complete choose **Refresh** in the player. A folder with only unsupported media instead shows “No playable media on this page.” Choose **Load more** if the server offers another page.
 
@@ -46,6 +46,7 @@ Discovery uses an IPv4 SSDP MediaServer search, followed by UPnP ContentDirector
 | Speed | Up with controls hidden, then OK on the rate | Tap the rate at the top |
 | Media info | With controls hidden, press Up, Left, then OK. Scroll with Up and Down | Tap the video, then the circled **i** next to speed |
 | Picture | Up with controls hidden, then Right and OK | Tap **Picture** |
+| Toggle CRT | With controls hidden, press Up, Left twice, then OK. A live stream may require a restart confirmation | Select **Original** or a preset in **Picture** |
 | Zoom | Choose Source, 4:3 or 16:9 in Picture | Pinch up to 4×, drag to pan and use **Fit** to reset |
 
 When the transport is visible, directions move focus between controls. Speed ranges from 0.25× to 3× and stays in effect for the current session. Seeking requires a seekable source. A swipe spans at most two minutes. Zoom changes the video plane while subtitles and controls stay put. If a system video decoder fails after initialization, the player can retry once with a different decoder for unprotected video. Software decoding may be slower.

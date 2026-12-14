@@ -116,11 +116,12 @@ class SmbFixtureTest {
                 key(KeyEvent.KEYCODE_DPAD_CENTER)
             } else row.performClick()
         }
+        open("Network")
         if (tv) {
-            ui.waitForIdle()
-            repeat(3) { key(KeyEvent.KEYCODE_DPAD_DOWN) }
-            open("SMB share")
-        } else ui.onNodeWithText("SMB share").performClick()
+            ui.onNodeWithText("Search for servers").assertIsFocused()
+            key(KeyEvent.KEYCODE_DPAD_UP)
+        }
+        open("Add folder")
         val fields = ui.onAllNodes(hasSetTextAction())
         fields[0].performTextReplacement(address)
         fields[1].performTextReplacement("viewer")
@@ -159,6 +160,8 @@ class SmbFixtureTest {
         ui.runOnIdle { ui.activity.onBackPressedDispatcher.onBackPressed() }
         ui.onNodeWithText("Clips").assertIsDisplayed()
         ui.onNodeWithText("Disconnect").performClick()
+        ui.onNodeWithText("Add folder").assertIsDisplayed()
+        ui.runOnIdle { ui.activity.onBackPressedDispatcher.onBackPressed() }
         ui.onNodeWithText("CMediaPlayer").assertIsDisplayed()
     }
 }

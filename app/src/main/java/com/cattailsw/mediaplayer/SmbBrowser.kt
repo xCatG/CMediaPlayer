@@ -18,7 +18,10 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-internal data class SmbPage(val path: SmbLocation, val rows: List<SmbEntry>, val selected: Int = 0)
+internal data class SmbPage(
+    val path: SmbLocation, val rows: List<SmbEntry>, val selected: Int = 0,
+    val filters: BrowserFilters = BrowserFilters()
+)
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 internal class SmbBrowser(app: Application) : AndroidViewModel(app) {
@@ -83,7 +86,7 @@ internal class SmbBrowser(app: Application) : AndroidViewModel(app) {
                 val rows = withContext(Dispatchers.IO) { request.use { it.list(path) } }
                 if (link !== request) return@launch
                 page?.let { if (it.path != path) trail.addLast(it) }
-                page = SmbPage(path, rows)
+                page = if (page?.path == path) page?.copy(rows = rows, selected = 0) else SmbPage(path, rows)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {

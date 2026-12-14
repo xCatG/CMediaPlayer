@@ -109,8 +109,11 @@ class DebugErrorsTest {
 
     @Test fun forbiddenManualDescriptionShowsRedactedInlineStatusAndBackClearsBrowser() {
         ForbiddenServer("device.xml").use { server ->
-            // A non-null description goes straight to describe(), bypassing multicast.
-            ui.runOnIdle { library.search(server.url) }
+            // Manual entry sends the XML request directly to the loopback fixture.
+            ui.onNodeWithText("Network").performClick()
+            ui.onNodeWithText("Add server").performClick()
+            ui.onNode(hasSetTextAction()).performTextReplacement(server.url)
+            ui.onNodeWithText("Connect").performClick()
             ui.waitUntil(8_000) { ui.runOnUiThread { !library.busy && library.error != null } }
             server.assertRequested()
             ui.onNodeWithText("Media servers").assertIsDisplayed()

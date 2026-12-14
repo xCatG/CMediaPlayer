@@ -13,7 +13,10 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import com.cattailsw.mediaplayer.ui.theme.Mint
 
-internal enum class Glyph { Play, Folder, Back, Adjust, Done, Logo, Next, Info, Cast }
+internal enum class Glyph {
+    Play, Folder, Back, Adjust, Done, Logo, Next, Info, Cast,
+    Network, Link, Search, Close, Pause, ChevronDown, ChevronUp
+}
 
 @Composable
 internal fun Symbol(icon: Glyph, color: Color, modifier: Modifier) {
@@ -57,6 +60,35 @@ internal fun Symbol(icon: Glyph, color: Color, modifier: Modifier) {
                     line(3f, 7f, 21f, 7f); line(3f, 17f, 21f, 17f)
                     drawCircle(color, 3f, Offset(8f, 7f)); drawCircle(color, 3f, Offset(16f, 17f))
                 }
+                Glyph.Network -> {
+                    for (p in listOf(Offset(12f, 5f), Offset(5f, 19f), Offset(19f, 19f))) {
+                        drawRoundRect(color, p - Offset(3f, 2.5f), Size(6f, 5f), CornerRadius(1f), Stroke(2f))
+                    }
+                    line(12f, 8f, 12f, 12f)
+                    line(5f, 12f, 19f, 12f)
+                    line(5f, 12f, 5f, 16f)
+                    line(19f, 12f, 19f, 16f)
+                }
+                Glyph.Link -> {
+                    drawArc(color, 90f, 180f, false, Offset(2f, 7f), Size(10f, 10f), style = Stroke(2f))
+                    drawArc(color, -90f, 180f, false, Offset(12f, 7f), Size(10f, 10f), style = Stroke(2f))
+                    for (y in listOf(7f, 17f)) {
+                        line(7f, y, 10f, y)
+                        line(14f, y, 17f, y)
+                    }
+                    line(8f, 12f, 16f, 12f)
+                }
+                Glyph.Search -> {
+                    drawCircle(color, 7f, Offset(10f, 10f), style = Stroke(2f))
+                    line(15f, 15f, 21f, 21f)
+                }
+                Glyph.Close -> { line(6f, 6f, 18f, 18f); line(6f, 18f, 18f, 6f) }
+                Glyph.Pause -> {
+                    drawRect(color, Offset(5f, 4f), Size(5f, 16f))
+                    drawRect(color, Offset(14f, 4f), Size(5f, 16f))
+                }
+                Glyph.ChevronDown -> { line(6f, 9f, 12f, 15f); line(12f, 15f, 18f, 9f) }
+                Glyph.ChevronUp -> { line(6f, 15f, 12f, 9f); line(12f, 9f, 18f, 15f) }
                 Glyph.Logo -> {
                     drawRoundRect(Mint, Offset(1f, 3.5f), Size(22f, 17f), CornerRadius(4f), Stroke(1.6f))
                     listOf(Color(0xFFFF9293), Mint, Color(0xFF8BB3FF)).forEachIndexed { i, c ->
