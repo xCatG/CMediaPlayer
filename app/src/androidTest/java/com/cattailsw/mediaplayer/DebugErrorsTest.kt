@@ -110,6 +110,7 @@ class DebugErrorsTest {
     @Test fun forbiddenManualDescriptionShowsRedactedInlineStatusAndBackClearsBrowser() {
         ForbiddenServer("device.xml").use { server ->
             // Manual entry sends the XML request directly to the loopback fixture.
+            ui.runOnIdle { library.discoverServers = { emptyList() } }
             ui.onNodeWithText("Network").performClick()
             ui.onNodeWithText("Add server").performClick()
             ui.onNode(hasSetTextAction()).performTextReplacement(server.url)

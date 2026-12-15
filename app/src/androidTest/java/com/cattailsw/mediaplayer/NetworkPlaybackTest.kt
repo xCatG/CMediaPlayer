@@ -16,6 +16,8 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.concurrent.thread
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -150,14 +152,70 @@ class NetworkPlaybackTest {
         }
     }
 
-    private fun connectManually(server: Fixture) {
-        ui.onNodeWithText("Network").performClick()
-        ui.onNodeWithText("Search for servers").assertIsDisplayed()
+    @Test fun networkScansOnceAcrossRotationAndAllowsRescanAfterSuccessAndFailure() {
+        val results = CompletableDeferred<List<DlnaServer>>()
+        var scans = 0
         ui.runOnIdle {
+            library.discoverServers = {
+                when (++scans) {
+                    1 -> results.await()
+                    2 -> throw IOException("Fixture offline")
+                    else -> emptyList()
+                }
+            }
+        }
+        ui.onNodeWithText("Network").performClick()
+        ui.onNodeWithText("Scanning…").assertIsNotEnabled()
+        ui.onNodeWithText("Add folder").assertIsEnabled()
+        ui.onNodeWithText("Add server").assertIsEnabled()
+        ui.runOnIdle {
+            library.search() // Simulate another action before the disabled button is redrawn.
+            assertEquals(1, scans)
+        }
+        ui.activityRule.scenario.recreate()
+        ui.onNodeWithText("Scanning…").assertIsNotEnabled()
+        ui.runOnIdle { assertEquals(1, scans) }
+
+        results.complete(listOf(DlnaServer("Test NAS", "http://127.0.0.1/control", "ContentDirectory")))
+        awaitDisplayed("Test NAS")
+        if (tv) ui.onNodeWithText("Test NAS").assertIsFocused()
+        ui.onNodeWithText("Rescan").assertIsEnabled().performClick()
+        ui.onNodeWithText("Couldn’t reach the server", substring = true).assertIsDisplayed()
+        ui.onNodeWithText("Rescan").assertIsEnabled().performClick()
+        ui.onNodeWithText("No media servers found.", substring = true).assertIsDisplayed()
+        ui.runOnIdle { assertEquals(3, scans) }
+    }
+
+    @Test fun leavingNetworkCancelsDiscoveryAndReopeningStartsFresh() {
+        var starts = 0
+        var cancelled = false
+        ui.runOnIdle {
+            library.discoverServers = {
+                if (++starts == 1) {
+                    try { awaitCancellation() } finally { cancelled = true }
+                }
+                emptyList()
+            }
+        }
+        ui.onNodeWithText("Network").performClick()
+        ui.onNodeWithText("Scanning…").assertIsNotEnabled()
+        ui.onNodeWithText("Back").performClick()
+        ui.onNodeWithText("CMediaPlayer").assertIsDisplayed()
+        ui.runOnIdle {
+            assertTrue(cancelled)
             assertNull(library.page)
             assertFalse(library.busy)
         }
-        // Use the loopback descriptor so XML, SOAP, DIDL and playback run without multicast.
+        ui.onNodeWithText("Network").performClick()
+        ui.onNodeWithText("Rescan").assertIsEnabled()
+        ui.runOnIdle { assertEquals(2, starts) }
+    }
+
+    private fun connectManually(server: Fixture) {
+        // Manual connection must replace an in-flight scan, without ever sending real multicast.
+        ui.runOnIdle { library.discoverServers = { awaitCancellation() } }
+        ui.onNodeWithText("Network").performClick()
+        ui.onNodeWithText("Scanning…").assertIsNotEnabled()
         ui.onNodeWithText("Add server").performClick()
         ui.onNode(hasSetTextAction()).performTextReplacement(server.base + "/device.xml")
         ui.onNodeWithText("Connect").assertIsEnabled().performClick()

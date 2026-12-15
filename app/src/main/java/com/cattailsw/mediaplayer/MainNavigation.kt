@@ -40,7 +40,6 @@ internal fun MainNavigation(
     val item = playback.media
     val remote = playback.cast.remote
     var editing by rememberSaveable(item?.takeIf { it.external }?.uri) { mutableStateOf(false) }
-    var onNetwork by rememberSaveable { mutableStateOf(false) }
     var demoExpanded by rememberSaveable { mutableStateOf<Boolean?>(null) }
     BackHandler(enabled = item != null) {
         if (remote != null) playback.cast.disconnect()
@@ -48,9 +47,8 @@ internal fun MainNavigation(
     }
     Surface(color = if (item == null) Ink else Color.Black, contentColor = Paper, modifier = Modifier.fillMaxSize()) {
         if (item == null) {
-            LibraryNavigation(library, onStream, smb, onSmb, onNetwork,
-                closeNetwork = { onNetwork = false }) { url ->
-                Home(picture, onOpen, { onNetwork = true }, url, onDemo,
+            LibraryNavigation(library, onStream, smb, onSmb) { network, url ->
+                Home(picture, onOpen, network, url, onDemo,
                     onPreview = { editing = true; onDemo() }, expanded = demoExpanded,
                     onExpand = { demoExpanded = it })
             }

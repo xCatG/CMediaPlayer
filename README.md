@@ -26,11 +26,11 @@ Use a trusted LAN and an account limited to read access. The client requests rea
 
 ### DLNA media servers
 
-Choose **Network → Search for servers**. On Google TV or Android TV, press OK twice from Home. The app searches for DLNA servers only when you ask. On Android 17, allow nearby-device access when prompted. Denying it leaves local files and the demo usable.
+Choose **Network** to start a DLNA scan. On Google TV or Android TV, press OK once from Home. On Android 17, allow local network access when prompted. You can use **Add folder** or **Add server** while the scan runs. Denying it leaves local files and the demo usable.
 
 1. On a Synology NAS, run **Media Server** and make sure the recordings folder is indexed for video. See [Synology’s Media Server guide](https://kb.synology.com/index.php/en-global/DSM/help/MediaServer/application_mediaserver_general). On a PC, use a DLNA media server with the recording included in its library. A shared Windows folder by itself uses a different protocol.
 2. Connect the player and server to the same trusted network. Pick the server, open folders and select a video. **Search this folder** filters the loaded rows. Choose **Load more** to include the next page. Phones have All, Folders and Media filters. Wide layouts separate folders and media when both are present. Back returns to the same folder, selection and search. The TV streams the media without needing a file transfer.
-3. If the server is missing, check indexing, server access rules and guest network isolation, then choose **Search again**. **Add server** accepts the full UPnP device description XML URL with the server’s private IPv4 address. The NAS management page and a Windows share path won’t work here. Use **Stream URL** for a direct HTTP, HTTPS or HLS media link instead.
+3. If the server is missing, check indexing, server access rules and guest network isolation, then choose **Rescan**. **Add server** accepts the full UPnP device description XML URL with the server’s private IPv4 address. The NAS management page and a Windows share path won’t work here. Use **Stream URL** for a direct HTTP, HTTPS or HLS media link instead.
 
 **Empty folders**. If the server reports zero entries, check which folders the server indexes for video and which ones it shares with DLNA clients. On Synology, open **Control Panel → Indexing Service → Media Indexing → Indexed Folder**. When indexing is complete choose **Refresh** in the player. A folder with only unsupported media instead shows “No playable media on this page.” Choose **Load more** if the server offers another page.
 
