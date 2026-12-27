@@ -266,9 +266,14 @@ class GesturePlayerView(context: Context, attrs: AttributeSet?) : PlayerView(con
                 }
                 KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_SPACE -> {
                     handledKey = event.keyCode
-                    if (event.repeatCount == 0) player?.let {
-                        if (it.playbackState == Player.STATE_ENDED) it.seekToDefaultPosition()
-                        if (it.playWhenReady && it.playbackState != Player.STATE_ENDED) it.pause() else it.play()
+                    player?.let { p ->
+                        onCenterKey(object : ReplayTarget {
+                            override val ended get() = p.playbackState == Player.STATE_ENDED
+                            override val playWhenReady get() = p.playWhenReady
+                            override fun seekToDefaultPosition() = p.seekToDefaultPosition()
+                            override fun play() = p.play()
+                            override fun pause() = p.pause()
+                        }, event.repeatCount)
                     }
                     return true
                 }
@@ -276,4 +281,33 @@ class GesturePlayerView(context: Context, attrs: AttributeSet?) : PlayerView(con
         }
         return super.dispatchKeyEvent(event)
     }
+}
+
+/** Minimal player surface needed for a single center / Enter / Space press. */
+internal interface ReplayTarget {
+    val ended: Boolean
+    val playWhenReady: Boolean
+    fun seekToDefaultPosition()
+    fun play()
+    fun pause()
+}
+
+/**
+ * One press restarts an ended non-looping video instead of pausing it.
+ * Repeats are ignored so holding the key does not toggle playback repeatedly.
+ */
+internal fun onCenterKey(target: ReplayTarget, repeatCount: Int): Boolean {
+    if (repeatCount != 0) return false
+    // Capture ended before seeking: a synchronous seek can move STATE_ENDED to
+    // STATE_BUFFERING before the play/pause decision is evaluated.
+    val replay = target.ended
+    when {
+        replay -> {
+            target.seekToDefaultPosition()
+            target.play()
+        }
+        target.playWhenReady -> target.pause()
+        else -> target.play()
+    }
+    return true
 }
