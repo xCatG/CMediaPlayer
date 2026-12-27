@@ -12,7 +12,9 @@ import androidx.media3.effect.BaseGlShaderProgram
 import androidx.media3.effect.GlEffect
 import androidx.media3.effect.GlShaderProgram
 import androidx.media3.effect.PassthroughShaderProgram
+import kotlin.math.abs
 import kotlin.math.exp
+import kotlin.math.floor
 import kotlin.math.roundToInt
 
 /**
@@ -88,6 +90,8 @@ private class CrtProgram(private val context: Context, private val effect: CrtEf
     private val tv = context.tvDevice
     private var tvFlat: TvFlatProgram? = null
     private var drawTvFlat = false
+    private var tvClassic: TvClassicProgram? = null
+    private var drawTvClassic = false
 
     private fun update(picture: Picture, view: Size) {
         val profile = preset(picture.mode)
@@ -106,6 +110,11 @@ private class CrtProgram(private val context: Context, private val effect: CrtEf
         display.setFloatsUniform("uControls",
             floatArrayOf(profile.scan, profile.mask, profile.bloom, profile.curveOrWire))
         drawTvFlat = tv && profile.tube != null && picture.strength == 100 && picture.corners == 0
+        drawTvClassic = tv && profile.tube == null && picture.filtered && picture.strength == 100
+        if (drawTvClassic) {
+            val program = tvClassic ?: TvClassicProgram(context).also { tvClassic = it }
+            program.configure(raster, gridWidth, gridHeight, profile)
+        }
         profile.tube?.let { configureTube(it, profile, aspect, gridWidth, gridHeight) }
         if (applied?.mode != picture.mode || applied?.strength != picture.strength) {
             val previous = history
@@ -113,7 +122,9 @@ private class CrtProgram(private val context: Context, private val effect: CrtEf
             previous?.release()
             if (picture.mode == CrtMode.AFTERGLOW && picture.filtered) {
                 history = Afterglow(context, strength)
-                history!!.configure(raster.width, raster.height)
+                // A UHD input can exceed the TV processing raster. Avoid writing two UHD histories.
+                history!!.configure(if (tv) minOf(raster.width, output.width) else raster.width,
+                    if (tv) minOf(raster.height, output.height) else raster.height)
             }
         }
         viewport = view
@@ -164,7 +175,11 @@ private class CrtProgram(private val context: Context, private val effect: CrtEf
             val view = effect.viewport
             if (picture != applied || view != viewport) update(picture, view)
             val signal = history?.accumulate(inputTexId, presentationTimeUs, output) ?: inputTexId
-            if (drawTvFlat) tvFlat!!.draw(signal) else display.drawQuad(signal)
+            when {
+                drawTvFlat -> tvFlat!!.draw(signal)
+                drawTvClassic -> tvClassic!!.draw(signal)
+                else -> display.drawQuad(signal)
+            }
             effect.bloomActive = drawTvFlat && tvFlat?.hasBloom == true
             meter?.record(System.nanoTime())
         } catch (e: Exception) {
@@ -184,8 +199,54 @@ private class CrtProgram(private val context: Context, private val effect: CrtEf
     }
 
     override fun release() {
-        releaseAll({ history?.release() }, { tvFlat?.release() }, { display.delete() }, { super.release() })
+        releaseAll({ history?.release() }, { tvFlat?.release() }, { tvClassic?.release() },
+            { display.delete() }, { super.release() })
     }
+}
+
+/** TV-only approximation. The mask repeats every two RGB triplets on the unwarped face. */
+@UnstableApi
+private class TvClassicProgram(context: Context) {
+    private val program = GlProgram(context, "crt_vertex.glsl", "crt_tv_classic.glsl")
+    private val texture = IntArray(1)
+
+    fun configure(raster: Size, width: Float, height: Float, profile: Preset) {
+        if (texture[0] == 0) {
+            program.setQuad()
+            GLES20.glGenTextures(1, texture, 0)
+            GlUtil.checkGlError()
+        }
+        val tile = TvClassicMask(profile.pattern, profile.mask)
+        GlUtil.bindTexture(GLES20.GL_TEXTURE_2D, texture[0], GLES20.GL_LINEAR)
+        GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, tile.width, tile.height, 0,
+            GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, tile.bytes)
+        GlUtil.checkGlError()
+        program.setSamplerTexIdUniform("uMask", texture[0], 1)
+        val cell = maxOf(1f, floor(width / 1150f + .45f))
+        program.setFloatsUniform("uCells", floatArrayOf(width / cell, height / cell))
+        program.setFloatsUniform("uPeriod", floatArrayOf(tile.width.toFloat(), tile.height.toFloat()))
+        program.setFloatsUniform("uSample", floatArrayOf(1f / raster.width, .35f / raster.height))
+        val lines = maxOf(1f, minOf(raster.height.toFloat(), floor(height * .5f)))
+        val samples = height / lines
+        fun smooth(value: Float): Float {
+            val t = value.coerceIn(0f, 1f)
+            return t * t * (3f - 2f * t)
+        }
+        val phase = .25f * (1f - smooth(abs(samples - 2f) / .4f))
+        program.setFloatsUniform("uScan", floatArrayOf(lines, phase))
+        program.setFloatsUniform("uProfile", floatArrayOf(profile.scan * smooth((samples - 1f) / 1.23f),
+            profile.bloom, profile.curveOrWire, profile.shift))
+    }
+
+    fun draw(input: Int) = program.drawQuad(input)
+
+    fun release() = releaseAll(
+        {
+            GLES20.glDeleteTextures(1, texture, 0)
+            GlUtil.checkGlError()
+        },
+        { program.delete() },
+    )
 }
 
 /** Regenerate the two narrow rows only on a profile, raster or viewport change. */

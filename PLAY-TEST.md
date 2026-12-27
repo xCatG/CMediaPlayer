@@ -31,3 +31,12 @@ The app uses a document grant for local playback. It stores picture preferences 
 - SMB. With a test account on the intended NAS, check a direct share path, wrong credentials, read access, a long seek in a large file, pause, network change and disconnect. Verify that a failed login never falls back to guest. Test guest access separately if the server provides it.
 - Synology or PC. Index a small test folder, open Media servers on the same LAN, browse multiple folders and play a long recording. Verify seeking near the end, large libraries, error recovery and Back returning to the same selection. Check manual description URL entry if multicast is filtered.
 - Mobile. Confirm real pinch, pan, Fit, seeking and local picker behavior. Check playback with a permission denial. The automated network fixture uses a small silent VP9 clip and cannot prove physical panel brightness, LAN discovery, NAS compatibility, real audio or 4K performance.
+
+## TV playback performance handoff
+
+The emulator checks the rendering paths, paused frame restoration, D-pad focus and counters. Its synthetic 160×120 MPEG-2/AAC transport stream is for compatibility. Hardware throughput and the visual quality of the lighter classic masks still need a TV check.
+
+1. On an approved device, select **CRT Off** before opening a recording. Use **Source** aspect and 1× playback. Let playback settle, then select **Media info → Benchmark**. Check **Last benchmark → Picture** for **Direct**. If an existing stream reports **Original (GL)**, reopen it to get the direct baseline.
+2. Repeat on the same moving section with **FD Trinitron**, **Living Room TV** and **Studio Monitor**. Keep the same source, server, resolution, speed and decoder. Run each mode at least twice, reversing the order on the second pass. On non-seekable recordings begin each run from a fresh open. Use the same start offset.
+3. On an authorized debug device, use the [benchmark reader and presentation timing tools](README.md#measuring-playback). Compare decoder drops, input drops, keyframe skips, stall time and presented frame intervals per run. Keep GL submission rates separate from decoder output and actual presentation.
+4. If direct playback also stutters, compare a local copy against network playback. To investigate the container, remux the same encoded stream without transcoding and check timestamps, scan type and decoder selection. A different clip cannot isolate MPEG-TS overhead. Keep private media and identifiers out of the report.

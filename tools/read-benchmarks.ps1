@@ -14,5 +14,5 @@ if ($LASTEXITCODE -or !($data -match '<map>')) {
 }
 $xml = [xml]($data -join '')
 $entries = $xml.SelectSingleNode('/map/string[@name="runs"]').InnerText | ConvertFrom-Json
-$entries | Select-Object -Last $Last -Property atMs,picture,source,input,sourceFps,processing,viewport,speed,
-    elapsedMs,glFrames,glFps,glMedianMs,glP95Ms,glMaxMs,decoderOutput,decoderDrops,stalls,bufferMs
+$entries | Select-Object -Last $Last -Property atMs,picture,source,videoCodec,videoDecoder,input,sourceFps,processing,viewport,speed,
+    elapsedMs,glFrames,glFps,glMedianMs,glP95Ms,glMaxMs,decoderOutput,decoderDrops,droppedInputBuffers,keyframeSkips,stalls,bufferMs
