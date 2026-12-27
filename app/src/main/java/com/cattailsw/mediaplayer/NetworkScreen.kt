@@ -4,34 +4,34 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.os.Build
-import androidx.core.net.toUri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.*
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalInputModeManager
-import kotlinx.coroutines.flow.first
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
 import com.cattailsw.mediaplayer.ui.theme.*
+import kotlinx.coroutines.flow.first
 
 @Composable
 internal fun isTelevision() = LocalConfiguration.current.uiMode and
@@ -58,55 +58,16 @@ internal fun TvFocus(requester: FocusRequester, onFocused: () -> Unit = {}) {
     }
 }
 
-@Composable
-internal fun TvHome(picture: Picture, demo: () -> Unit, preview: () -> Unit,
-                    servers: () -> Unit, url: () -> Unit, share: () -> Unit) {
-    val first = remember { FocusRequester() }
-    Box(Modifier.fillMaxSize().padding(horizontal = 52.dp, vertical = 28.dp),
-        contentAlignment = Alignment.Center) {
-        Row(Modifier.widthIn(max = 1060.dp).verticalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(42.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1.2f), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Symbol(Glyph.Logo, Mint, Modifier.size(40.dp))
-                    Text("CMediaPlayer", style = Typography.headlineMedium)
-                }
-                DemoCard(Modifier.fillMaxWidth().focusRing(), demo)
-            }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Watch on TV", style = Typography.headlineMedium)
-                TvRow("Media servers", "Browse DLNA on your network", Glyph.Folder, servers,
-                    Modifier.focusRequester(first))
-                TvRow("Open URL", "Play an HTTP, HTTPS or HLS stream", Glyph.Play, url)
-                TvRow("Picture mode", picture.mode.title, Glyph.Adjust, preview)
-                TvRow("SMB share", "Open a shared folder on a NAS or PC", Glyph.Folder, share)
-            }
-        }
-    }
-    TvFocus(first)
-}
+private enum class NetworkDialog { Denied, Server, Stream }
 
 @Composable
-internal fun TvRow(title: String, detail: String, icon: Glyph, action: () -> Unit,
-                  modifier: Modifier = Modifier) {
-    Row(modifier.fillMaxWidth().focusRing().clip(MaterialTheme.shapes.medium)
-        .background(Panel).clickable(role = Role.Button, onClick = action)
-        .padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Symbol(icon, Mint, Modifier.size(23.dp))
-        Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
-            Text(title, style = Typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(detail, color = Mist, style = Typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        Symbol(Glyph.Next, Mist, Modifier.size(18.dp))
-    }
-}
-
-@Composable
-internal fun LibraryNavigation(library: NetworkLibrary, play: (NetworkAction.Play) -> Unit,
-                      smb: SmbBrowser, playSmb: (Playback) -> Unit,
-                      home: @Composable (() -> Unit, () -> Unit, () -> Unit) -> Unit) {
+internal fun LibraryNavigation(
+    library: NetworkLibrary, play: (NetworkAction.Play) -> Unit,
+    smb: SmbBrowser, playSmb: (Playback) -> Unit, onNetwork: Boolean, closeNetwork: () -> Unit,
+    home: @Composable (() -> Unit) -> Unit
+) {
     val context = LocalContext.current
-    var dialog by remember { mutableStateOf<String?>(null) }
+    var dialog by remember { mutableStateOf<NetworkDialog?>(null) }
     fun perform(action: NetworkAction) {
         when (action) {
             NetworkAction.OpenSmb -> smb.start()
@@ -117,7 +78,7 @@ internal fun LibraryNavigation(library: NetworkLibrary, play: (NetworkAction.Pla
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         val request = library.pending
         library.pending = null
-        if (granted) request?.let(::perform) else dialog = "denied"
+        if (granted) request?.let(::perform) else dialog = NetworkDialog.Denied
     }
     fun network(action: NetworkAction) {
         if (Build.VERSION.SDK_INT >= 37 &&
@@ -126,29 +87,144 @@ internal fun LibraryNavigation(library: NetworkLibrary, play: (NetworkAction.Pla
             permission.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
         } else perform(action)
     }
+
     val page = library.page
-    val search = { network(NetworkAction.Browse()) }
-    if (smb.active) {
-        SmbScreen(smb, playSmb)
-    } else if (page == null) {
-        home(search, { dialog = "stream" }, { network(NetworkAction.OpenSmb) })
-    } else {
-        BackHandler { library.back() }
-        DirectoryScreen(page, library, search, { dialog = "server" }) { url, title, hints ->
-            network(NetworkAction.Play(url, title, hints))
+    when {
+        smb.active -> SmbScreen(smb, playSmb)
+        page?.server != null -> {
+            BackHandler { library.back() }
+            DirectoryScreen(page, library) { url, title, hints -> network(NetworkAction.Play(url, title, hints)) }
         }
+        onNetwork || page != null -> {
+            val back = {
+                if (page != null) library.back()
+                closeNetwork()
+            }
+            BackHandler(onBack = back)
+            NetworkHub(page, library.busy, library.error, back,
+                addFolder = { network(NetworkAction.OpenSmb) },
+                discover = { network(NetworkAction.Browse()) },
+                manual = { dialog = NetworkDialog.Server },
+                enter = { server, index -> library.enter(server, index) })
+        }
+        else -> home { dialog = NetworkDialog.Stream }
     }
+
     when (dialog) {
-        "denied" -> AlertDialog(onDismissRequest = { dialog = null }, title = { Text("Local network access") },
-            text = { Text("Allow local network access in app settings to browse and play from a media server.") },
-            confirmButton = { TextButton({ dialog = null }) { Text("OK") } })
-        "server", "stream" -> AddressDialog(dialog == "server", onClose = { dialog = null }) { url ->
-            val server = dialog == "server"
+        NetworkDialog.Denied -> AlertDialog(onDismissRequest = { dialog = null },
+            title = { Text("Local network access") },
+            text = { Text("Allow local network access in app settings to connect to devices on this network.") },
+            confirmButton = { TextButton({ dialog = null }, Modifier.focusRing()) { Text("OK") } },
+            containerColor = Panel)
+        NetworkDialog.Server, NetworkDialog.Stream -> AddressDialog(
+            server = dialog == NetworkDialog.Server, onClose = { dialog = null }
+        ) { url ->
+            val server = dialog == NetworkDialog.Server
             dialog = null
             val host = url.toUri().host.orEmpty()
             if (server) network(NetworkAction.Browse(url))
             else if (isLocalHost(host)) network(NetworkAction.Play(url, host))
             else play(NetworkAction.Play(url, host))
+        }
+        null -> Unit
+    }
+}
+
+@Composable
+internal fun NetworkHeading(
+    title: String, back: () -> Unit, modifier: Modifier = Modifier,
+    backModifier: Modifier = Modifier, trailing: @Composable RowScope.() -> Unit = {}
+) {
+    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TextButton(back, backModifier.focusRing(), contentPadding = PaddingValues(horizontal = 10.dp)) {
+            Symbol(Glyph.Back, Mint, Modifier.size(18.dp))
+            Spacer(Modifier.width(4.dp))
+            Text("Back")
+        }
+        Text(title, Modifier.weight(1f), style = Typography.titleLarge, maxLines = 2,
+            overflow = TextOverflow.Ellipsis)
+        trailing()
+    }
+}
+
+@Composable
+private fun NetworkHub(
+    page: Directory?, busy: Boolean, error: String?, back: () -> Unit, addFolder: () -> Unit,
+    discover: () -> Unit, manual: () -> Unit, enter: (DlnaServer, Int) -> Unit
+) {
+    val tv = isTelevision()
+    val servers = page?.servers.orEmpty()
+    val selected = page?.selected ?: 0
+    val search = remember { FocusRequester() }
+    val target = remember { FocusRequester() }
+    val list = rememberLazyListState()
+    var restoreFocus by remember(selected, servers, busy) { mutableStateOf(tv && !busy) }
+    val targetVisible by remember(list, selected) {
+        derivedStateOf { list.layoutInfo.visibleItemsInfo.any { it.index == selected + 1 } }
+    }
+    Box(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = if (tv) 36.dp else 16.dp),
+        contentAlignment = Alignment.TopCenter) {
+        Column(Modifier.widthIn(max = 760.dp).fillMaxSize().padding(top = 8.dp)) {
+            NetworkHeading("Network", back)
+            LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list,
+                contentPadding = PaddingValues(top = 12.dp, bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text("Shared folders", style = Typography.titleMedium)
+                        MediaRow("Add folder", Glyph.Folder, addFolder,
+                            detail = "SMB share on a NAS or PC", enabled = !busy)
+                        Spacer(Modifier.height(4.dp))
+                        Text("Media servers", style = Typography.titleMedium)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(discover, Modifier.weight(1f).focusRequester(search).focusRing(),
+                                enabled = !busy, contentPadding = PaddingValues(horizontal = 10.dp)) {
+                                Text(if (page == null) "Search for servers" else "Search again")
+                            }
+                            OutlinedButton(manual, Modifier.weight(1f).focusRing(),
+                                enabled = !busy, contentPadding = PaddingValues(horizontal = 10.dp)) {
+                                Text("Add server")
+                            }
+                        }
+                        when {
+                            busy -> {
+                                LinearProgressIndicator(Modifier.fillMaxWidth())
+                                Text("Looking for media servers…", color = Mist, style = Typography.bodyMedium)
+                            }
+                            error != null -> NetworkStatus(error, isError = true)
+                            page != null && servers.isEmpty() -> NetworkStatus(
+                                "No media servers found. Enable DLNA on your PC or NAS and connect to the same network.")
+                            page == null -> Text("Search for DLNA servers on this network or enter one manually.",
+                                color = Mist, style = Typography.bodyMedium)
+                        }
+                    }
+                }
+                items(servers.size) { index ->
+                    val server = servers[index]
+                    val rowModifier = if (index == selected) Modifier.focusRequester(target) else Modifier
+                    MediaRow(server.title, Glyph.Network, { enter(server, index) }, rowModifier,
+                        detail = "DLNA media server", selected = index == selected, enabled = !busy)
+                    if (restoreFocus && index == selected && targetVisible) TvFocus(target) { restoreFocus = false }
+                }
+            }
+        }
+    }
+    if (!busy && servers.isNotEmpty() && (tv || selected > 0)) {
+        LaunchedEffect(selected, servers) {
+            if (!targetVisible) list.scrollToItem(selected + 1)
+        }
+    }
+    if (tv && !busy && servers.isEmpty()) TvFocus(search)
+}
+
+@Composable
+internal fun NetworkStatus(message: String, isError: Boolean = false) {
+    val accent = if (isError) ErrorRed else Amber
+    Surface(color = Panel, shape = Shapes.medium) {
+        Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Symbol(Glyph.Info, accent, Modifier.size(20.dp))
+            Text(message, Modifier.weight(1f), color = Paper, style = Typography.bodyMedium)
         }
     }
 }
@@ -156,98 +232,58 @@ internal fun LibraryNavigation(library: NetworkLibrary, play: (NetworkAction.Pla
 @Composable
 private fun AddressDialog(server: Boolean, onClose: () -> Unit, submit: (String) -> Unit) {
     var input by remember { mutableStateOf("") }
+    val first = remember { FocusRequester() }
     val url = streamAddress(input)
     val valid = url != null && (!server || runCatching { DlnaWire.endpoint(url) }.isSuccess)
     AlertDialog(onDismissRequest = onClose, title = { Text(if (server) "Add DLNA server" else "Open URL") },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(if (server) "Enter the HTTP or HTTPS device description XML address using the server’s private IP."
                     else "Enter a direct video, audio or HLS address.", color = Mist)
-                Spacer(Modifier.height(14.dp))
-                OutlinedTextField(input, { input = it }, Modifier.fillMaxWidth(),
-                    singleLine = true, label = { Text("URL") },
+                OutlinedTextField(input, { input = it }, Modifier.fillMaxWidth().focusRequester(first).focusRing(),
+                    singleLine = true, label = { Text(if (server) "Description URL" else "Stream URL") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                     isError = input.isNotBlank() && !valid)
             }
+            if (isTelevision()) TvFocus(first)
         },
         confirmButton = {
-            TextButton({ url?.let(submit) }, enabled = valid) { Text(if (server) "Connect" else "Play") }
+            TextButton({ url?.let(submit) }, Modifier.focusRing(), enabled = valid) {
+                Text(if (server) "Connect" else "Play")
+            }
         },
-        dismissButton = { TextButton(onClose) { Text("Cancel") } })
+        dismissButton = { TextButton(onClose, Modifier.focusRing()) { Text("Cancel") } },
+        containerColor = Panel)
 }
 
 @Composable
-private fun DirectoryScreen(page: Directory, library: NetworkLibrary, discover: () -> Unit,
-                            manual: () -> Unit, play: (String, String, DlnaHints) -> Unit) {
-    val server = page.server
-    val tv = isTelevision()
-    val count = if (server == null) page.servers.size else page.items.size
-    val button = remember { FocusRequester() }
-    val target = remember { FocusRequester() }
-    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(if (tv) 38.dp else 16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally) {
-        Row(Modifier.widthIn(max = 820.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            TextButton(library::back, Modifier.focusRing()) { Text("Back") }
-            Text(page.title, Modifier.weight(1f).padding(horizontal = 10.dp), style = Typography.titleLarge,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (server == null) TextButton(manual, Modifier.focusRequester(button).focusRing()) { Text("Add server") }
-        }
-        Spacer(Modifier.height(12.dp))
-        if (library.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-        key(server, page.id) {
-            val list = rememberLazyListState(initialFirstVisibleItemIndex = page.selected)
-            var restoreFocus by remember(page.selected, count, library.busy) { mutableStateOf(true) }
-            LazyColumn(Modifier.weight(1f).widthIn(max = 820.dp).fillMaxWidth(),
-                state = list, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(count) { index ->
-                    val mod = if (index == page.selected) Modifier.focusRequester(target) else Modifier
-                    if (server == null) {
-                        val device = page.servers[index]
-                        TvRow(device.title, "DLNA media server", Glyph.Folder, { library.enter(device, index) }, mod)
-                    } else {
-                        val row = page.items[index]
-                        val folder = row.url == null
-                        TvRow(row.title, if (folder) "Folder" else "Play media",
-                            if (folder) Glyph.Folder else Glyph.Play, {
-                                if (row.url == null) library.enter(server, index, row)
-                                else { library.select(index); play(row.url, row.title, row.hints) }
-                            }, mod)
-                    }
-                    if (tv && restoreFocus && index == page.selected && !library.busy) {
-                        // A lazy row can receive focus only after it has entered composition.
-                        TvFocus(target) { restoreFocus = false }
-                    }
-                }
-                item {
-                    if (!library.busy) {
-                        val message = library.error ?: when {
-                            count > 0 -> ""
-                            server == null -> "No servers found. Enable DLNA on your PC or NAS and connect to the same network."
-                            page.serverEmpty -> "The server reports this folder is empty. Check its indexed folders and sharing settings."
-                            else -> "No playable media on this page."
-                        }
-                        Column(Modifier.padding(10.dp)) {
-                            if (message.isNotEmpty()) Text(message, color = Mist)
-                            if (server == null) TextButton(discover, Modifier.focusRing()) { Text("Search again") }
-                            else if (library.error != null || page.next != null || page.serverEmpty) {
-                                val action = when {
-                                    library.error != null -> "Retry"
-                                    page.next != null -> "Load more"
-                                    else -> "Refresh"
-                                }
-                                TextButton({ library.browse(page) }, Modifier.focusRequester(button).focusRing()) {
-                                    Text(action)
-                                }
-                                if (tv && count == 0) TvFocus(button)
-                            }
-                        }
-                    }
-                }
-            }
-            if (tv && !library.busy) {
-                if (page.selected in 0 until count) {
-                    LaunchedEffect(page.selected) { list.scrollToItem(page.selected) }
-                } else if (server == null) TvFocus(button)
+private fun DirectoryScreen(page: Directory, library: NetworkLibrary, play: (String, String, DlnaHints) -> Unit) {
+    val server = checkNotNull(page.server)
+    val error = library.error
+    val message = error ?: when {
+        page.items.isNotEmpty() -> null
+        page.serverEmpty -> "The server reports this folder is empty. Check its indexed folders and sharing settings."
+        else -> "No playable media on this page."
+    }
+    val reload = when {
+        error != null -> "Retry"
+        page.next != null -> "Load more"
+        page.serverEmpty -> "Refresh"
+        else -> null
+    }
+    val rows = remember(page.items) {
+        page.items.map { BrowserEntry(it.title, it.url == null) }
+    }
+    key(server, page.id) {
+        MediaBrowser(page.title, "DLNA", rows, page.selected, library.busy, message, error != null,
+            reload, { library.browse(page) }, library::back, filters = page.filters,
+            hasMore = page.next != null) { index ->
+            val item = page.items[index]
+            val url = item.url
+            if (url == null) library.enter(server, index, item)
+            else {
+                library.select(index)
+                play(url, item.title, item.hints)
             }
         }
     }

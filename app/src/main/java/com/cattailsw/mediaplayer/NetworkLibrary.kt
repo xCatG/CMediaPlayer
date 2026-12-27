@@ -10,7 +10,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
-data class Directory(
+internal data class Directory(
     val title: String,
     val server: DlnaServer? = null,
     val id: String = "0",
@@ -18,7 +18,8 @@ data class Directory(
     val items: List<DlnaItem> = emptyList(),
     val next: Int? = null,
     val selected: Int = 0,
-    val serverEmpty: Boolean = false
+    val serverEmpty: Boolean = false,
+    val filters: BrowserFilters = BrowserFilters()
 )
 
 internal sealed interface NetworkAction {
@@ -33,7 +34,7 @@ class NetworkLibrary(app: Application) : AndroidViewModel(app) {
     private val client = DlnaClient(DIGraph.okHttpClient)
     private val trail = mutableListOf<Directory>()
     private var work: Job? = null
-    var page by mutableStateOf<Directory?>(null)
+    internal var page by mutableStateOf<Directory?>(null)
         private set
     var busy by mutableStateOf(false)
         private set
@@ -84,7 +85,7 @@ class NetworkLibrary(app: Application) : AndroidViewModel(app) {
         browse(Directory(folder?.title ?: server.title, server, folder?.id ?: "0"))
     }
 
-    fun browse(folder: Directory) {
+    internal fun browse(folder: Directory) {
         val server = folder.server ?: return
         load(folder, "DLNA browse") {
             val result = client.browse(server, folder.id, folder.next ?: 0)

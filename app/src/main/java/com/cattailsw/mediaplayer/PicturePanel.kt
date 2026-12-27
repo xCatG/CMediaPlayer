@@ -1,6 +1,8 @@
 package com.cattailsw.mediaplayer
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -21,6 +23,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.style.TextOverflow
+import com.cattailsw.mediaplayer.ui.theme.SelectedRow
 import com.cattailsw.mediaplayer.ui.theme.Ink
 import com.cattailsw.mediaplayer.ui.theme.Mint
 import com.cattailsw.mediaplayer.ui.theme.Mist
@@ -35,9 +39,15 @@ internal fun PicturePanel(picture: Picture, lastCrt: CrtMode, change: (Picture) 
     val toggle = remember { FocusRequester() }
     val tv = isTelevision()
     if (tv) TvFocus(done)
-    Column(modifier.background(Ink).padding(horizontal = 16.dp)) {
+    Column(modifier.clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+        .background(Ink).padding(horizontal = 16.dp)) {
         Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Picture", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+            Text("Picture", style = MaterialTheme.typography.titleLarge)
+            Box(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+                Text("Mode · ${picture.mode.title}", Modifier.background(SelectedRow, MaterialTheme.shapes.small)
+                    .padding(horizontal = 10.dp, vertical = 5.dp), color = Mint,
+                    style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
             TextButton(onDone, Modifier.focusRequester(done).focusRing()) { Text("Done") }
         }
         Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 12.dp)) {
@@ -48,8 +58,11 @@ internal fun PicturePanel(picture: Picture, lastCrt: CrtMode, change: (Picture) 
                         .background(if (selected) Mint else Color.Transparent)
                         .selectable(selected, role = Role.RadioButton) { change(picture.copy(shape = shape)) },
                         contentAlignment = Alignment.Center) {
-                        Text(shape.title, color = if (selected) Ink else Paper,
-                            style = MaterialTheme.typography.labelLarge)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (selected) Symbol(Glyph.Done, Ink, Modifier.size(16.dp).padding(end = 2.dp))
+                            Text(shape.title, color = if (selected) Ink else Paper,
+                                style = MaterialTheme.typography.labelLarge)
+                        }
                     }
                 }
             }
@@ -78,22 +91,17 @@ internal fun PicturePanel(picture: Picture, lastCrt: CrtMode, change: (Picture) 
                     }
                     if (pendingRoute != null) RestartStream(pendingRoute, toggle, restart)
                     Spacer(Modifier.height(8.dp))
-                } else if (picture.mode != CrtMode.ORIGINAL) {
-                    Adjustment("Strength", picture.strength) { change(picture.copy(strength = it)) }
-                    if (picture.mode.flat) {
-                        Adjustment("Corner falloff", picture.corners, falloff = true) {
-                            change(picture.copy(corners = it))
-                        }
-                    }
                 }
                 Text("Picture mode", Modifier.padding(bottom = 6.dp),
                     style = MaterialTheme.typography.labelLarge, color = Mist)
-                Column(Modifier.selectableGroup()) {
+                Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     CrtMode.entries.forEach { mode ->
                         if (tv && mode == CrtMode.ORIGINAL) return@forEach
                         val selected = mode == picture.mode
-                        Row(Modifier.fillMaxWidth().focusRing().clip(MaterialTheme.shapes.small)
-                            .background(if (selected) Mint.copy(alpha = .12f) else Color.Transparent)
+                        Row(Modifier.fillMaxWidth().focusRing().clip(MaterialTheme.shapes.medium)
+                            .background(if (selected) SelectedRow else Panel)
+                            .then(if (selected) Modifier.border(1.dp, Mint.copy(.62f), MaterialTheme.shapes.medium)
+                                else Modifier)
                             .selectable(selected, role = Role.RadioButton) { change(picture.copy(mode = mode)) }
                             .padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                             MaskSample(mode)
@@ -103,6 +111,15 @@ internal fun PicturePanel(picture: Picture, lastCrt: CrtMode, change: (Picture) 
                                 Text(mode.summary, style = MaterialTheme.typography.bodySmall, color = Mist)
                             }
                             if (selected) Symbol(Glyph.Done, Mint, Modifier.size(20.dp))
+                        }
+                        if (selected && !tv && mode != CrtMode.ORIGINAL) {
+                            Column(Modifier.fillMaxWidth().background(Panel, MaterialTheme.shapes.medium)
+                                .padding(horizontal = 16.dp, vertical = 12.dp)) {
+                                Adjustment("Strength", picture.strength) { change(picture.copy(strength = it)) }
+                                if (mode.flat) Adjustment("Corner falloff", picture.corners, falloff = true) {
+                                    change(picture.copy(corners = it))
+                                }
+                            }
                         }
                     }
                 }

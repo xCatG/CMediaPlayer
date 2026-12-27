@@ -20,10 +20,18 @@ class SmbFormTest {
         if (tv) {
             ui.waitForIdle()
             val keys = InstrumentationRegistry.getInstrumentation()
-            repeat(3) { keys.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN); ui.waitForIdle() }
-            ui.onNodeWithText("SMB share").assertIsFocused()
+            ui.onNodeWithText("Network").assertIsFocused()
             keys.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
-        } else ui.onNodeWithText("SMB share").performClick()
+            ui.waitForIdle()
+            ui.onNodeWithText("Search for servers").assertIsFocused()
+            keys.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP)
+            ui.waitForIdle()
+            ui.onNodeWithText("Add folder").assertIsFocused()
+            keys.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
+        } else {
+            ui.onNodeWithText("Network").performClick()
+            ui.onNodeWithText("Add folder").performClick()
+        }
         val fields = ui.onAllNodes(hasSetTextAction())
         fields.assertCountEquals(3)
         val connect = ui.onNodeWithText("Connect")
@@ -38,6 +46,9 @@ class SmbFormTest {
         ui.onNode(isToggleable()).performClick()
         fields.assertCountEquals(1)
         connect.assertIsEnabled()
+        ui.runOnIdle { ui.activity.onBackPressedDispatcher.onBackPressed() }
+        ui.onNodeWithText("Network").assertIsDisplayed()
+        ui.onNodeWithText("Add folder").assertIsDisplayed()
         ui.runOnIdle { ui.activity.onBackPressedDispatcher.onBackPressed() }
         ui.onNodeWithText("CMediaPlayer").assertIsDisplayed()
     }

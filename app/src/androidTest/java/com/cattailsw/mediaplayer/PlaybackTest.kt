@@ -49,6 +49,44 @@ class PlaybackTest {
         ui.waitForIdle()
     }
 
+    @Test fun tvQuickCrtKeepsFocusAcrossTheIdleTimeoutAndRouteChanges() {
+        if (!ui.activity.tvDevice) return
+        val before = ui.runOnIdle {
+            (settings.picture to settings.lastCrt).also { settings.change(Picture(CrtMode.ORIGINAL)) }
+        }
+        try {
+            ui.onNodeWithText("Night train").performClick()
+            ready()
+            ui.runOnIdle { view.hideController() }
+            ui.waitUntil(5_000) { ui.runOnUiThread { !view.isControllerFullyVisible } }
+            key(KeyEvent.KEYCODE_DPAD_UP)
+            repeat(2) { key(KeyEvent.KEYCODE_DPAD_LEFT) }
+            ui.onNodeWithText("CRT off").assertIsFocused()
+            // Wait past the native controller's 3 s timeout while video is still playing.
+            SystemClock.sleep(3_400)
+            ui.onNodeWithText("CRT off").assertIsFocused()
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            ready()
+            ui.runOnIdle {
+                assertTrue(settings.picture.filtered)
+                assertTrue(vm.player!!.playWhenReady)
+                vm.player!!.pause()
+            }
+            ui.onNodeWithText("CRT on ·", substring = true).assertIsFocused()
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            ready()
+            ui.runOnIdle {
+                assertFalse(settings.picture.filtered)
+                assertFalse(vm.player!!.playWhenReady)
+            }
+            ui.onNodeWithText("CRT off").assertIsFocused()
+            key(KeyEvent.KEYCODE_BACK)
+            ui.onNodeWithText("Network").assertIsFocused()
+        } finally {
+            ui.runOnUiThread { restorePicture(before) }
+        }
+    }
+
     @Test fun mediaInfoPreservesPauseAndRemoteFocus() {
         val tv = ui.activity.resources.configuration.uiMode and Configuration.UI_MODE_TYPE_MASK ==
             Configuration.UI_MODE_TYPE_TELEVISION
@@ -227,7 +265,7 @@ class PlaybackTest {
         val television = ui.activity.resources.configuration.uiMode and
             Configuration.UI_MODE_TYPE_MASK == Configuration.UI_MODE_TYPE_TELEVISION
         if (television) {
-            ui.onNodeWithText("Media servers").assertIsFocused()
+            ui.onNodeWithText("Network").assertIsFocused()
             key(KeyEvent.KEYCODE_DPAD_LEFT)
             ui.onNodeWithText("Night train").assertIsFocused()
             key(KeyEvent.KEYCODE_DPAD_CENTER)

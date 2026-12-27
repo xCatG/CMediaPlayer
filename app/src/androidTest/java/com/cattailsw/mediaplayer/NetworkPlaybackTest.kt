@@ -59,10 +59,24 @@ class NetworkPlaybackTest {
 
     @Test fun browseServerFolderPlayAndReturn() {
         server().use { server ->
-            // Skip LAN multicast. The real device XML, SOAP, DIDL, media and decoder paths run.
-            ui.runOnIdle { library.search(server.base + "/device.xml") }
+            connectManually(server)
             openRow("Test library")
             openRow("Recordings")
+            awaitDisplayed("Local clip")
+            if (!tv && ui.activity.resources.configuration.screenWidthDp < 680) {
+                val requestsBeforeFilter = server.requests.toList()
+                ui.onNodeWithText("All").assertIsDisplayed()
+                ui.onNodeWithText("Folders").performClick()
+                ui.onNodeWithText("No matches in this folder.").assertIsDisplayed()
+                ui.onNodeWithText("Local clip").assertDoesNotExist()
+                ui.onNodeWithText("Media").performClick()
+                val search = ui.onNode(hasSetTextAction())
+                search.performTextReplacement("absent")
+                ui.onNodeWithText("Local clip").assertDoesNotExist()
+                search.performTextReplacement("local")
+                ui.onNodeWithText("Local clip").assertIsDisplayed()
+                assertEquals(requestsBeforeFilter, server.requests.toList())
+            }
             openRow("Local clip")
             playing()
             assertTrue(server.requests.containsAll(listOf("0", "movies", "/night.webm")))
@@ -70,6 +84,11 @@ class NetworkPlaybackTest {
             ui.runOnIdle { ui.activity.onBackPressedDispatcher.onBackPressed() }
             ui.onNodeWithText("Local clip").assertIsDisplayed()
             if (tv) ui.onNodeWithText("Local clip").assertIsFocused()
+            if (!tv && ui.activity.resources.configuration.screenWidthDp < 680) {
+                ui.onNode(hasSetTextAction()).assertTextContains("local")
+                ui.onNodeWithText("Media").assertIsSelected()
+                ui.onNodeWithContentDescription("Clear search").performClick()
+            }
             ui.runOnIdle { ui.activity.onBackPressedDispatcher.onBackPressed() }
             ui.onNodeWithText("Recordings").assertIsDisplayed()
             ui.runOnIdle { ui.activity.onBackPressedDispatcher.onBackPressed() }
@@ -81,7 +100,7 @@ class NetworkPlaybackTest {
 
     @Test fun mediaInfoReadsThePlayingDlnaStreamWithoutASecondRequest() {
         server().use { server ->
-            ui.runOnIdle { library.search(server.base + "/device.xml") }
+            connectManually(server)
             openRow("Test library")
             openRow("Recordings")
             openRow("Local clip")
@@ -120,7 +139,7 @@ class NetworkPlaybackTest {
 
     @Test fun openUrlRejectsInvalidAddressThenPlaysVideo() {
         server().use { server ->
-            ui.onNodeWithText("Open URL").performClick()
+            ui.onNodeWithText("Stream URL").performClick()
             val field = ui.onNode(hasSetTextAction())
             field.performTextReplacement("file:///sdcard/no")
             ui.onNodeWithText("Play").assertIsNotEnabled()
@@ -131,11 +150,24 @@ class NetworkPlaybackTest {
         }
     }
 
+    private fun connectManually(server: Fixture) {
+        ui.onNodeWithText("Network").performClick()
+        ui.onNodeWithText("Search for servers").assertIsDisplayed()
+        ui.runOnIdle {
+            assertNull(library.page)
+            assertFalse(library.busy)
+        }
+        // Use the loopback descriptor so XML, SOAP, DIDL and playback run without multicast.
+        ui.onNodeWithText("Add server").performClick()
+        ui.onNode(hasSetTextAction()).performTextReplacement(server.base + "/device.xml")
+        ui.onNodeWithText("Connect").assertIsEnabled().performClick()
+    }
+
     private enum class Page { CLIP, EMPTY, JPEG }
 
     private fun openRecordings(server: Fixture, page: Page) {
         server.recordings = page
-        ui.runOnIdle { library.search(server.base + "/device.xml") }
+        connectManually(server)
         openRow("Test library")
         openRow("Recordings")
     }
