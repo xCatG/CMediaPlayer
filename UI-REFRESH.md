@@ -4,7 +4,7 @@ The phone, tablet and TV layouts use native Compose and Media3. The 15 Stitch de
 
 ## Screen map
 
-- `MainNavigation.kt` and `NetworkScreen.kt` own Home, the document picker entry point, Stream URL and Network. TV starts on Network. A TV with a system document picker also offers Open media. Discovery starts only on request.
+- `MainNavigation.kt` and `NetworkScreen.kt` own Home, the document picker entry point, Stream URL and Network. TV starts with Network focused. A TV with a system document picker also offers Open media. Opening Network starts DLNA discovery. Rescan becomes available when the scan finishes.
 - `MediaBrowser.kt` presents both DLNA and SMB. Narrow layouts filter by type and wide layouts split mixed folders into two lists. Rows keep their original indices. Search covers loaded entries only. The directory trail retains the query and filter in memory until the user leaves that folder tree.
 - `ExoPlayerScreen.kt` and `TransportStyle.kt` keep Media3 transport, tracks, subtitles and gestures. The Compose toolbar reserves room for status messages. With TV controls hidden, Up then Left twice reaches the CRT switch. Preserve explicit restart confirmation on streams where a seamless switch is unavailable.
 - `PicturePanel.kt` shows presets and the active controls. Preserve the original RGB samples, in-app logo and launcher artwork. TV retains its simple toggle and mobile retains continuous tuning.

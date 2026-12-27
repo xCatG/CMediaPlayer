@@ -16,6 +16,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -63,10 +64,11 @@ private enum class NetworkDialog { Denied, Server, Stream }
 @Composable
 internal fun LibraryNavigation(
     library: NetworkLibrary, play: (NetworkAction.Play) -> Unit,
-    smb: SmbBrowser, playSmb: (Playback) -> Unit, onNetwork: Boolean, closeNetwork: () -> Unit,
-    home: @Composable (() -> Unit) -> Unit
+    smb: SmbBrowser, playSmb: (Playback) -> Unit,
+    home: @Composable (openNetwork: () -> Unit, openUrl: () -> Unit) -> Unit
 ) {
     val context = LocalContext.current
+    var onNetwork by rememberSaveable { mutableStateOf(false) }
     var dialog by remember { mutableStateOf<NetworkDialog?>(null) }
     fun perform(action: NetworkAction) {
         when (action) {
@@ -76,11 +78,12 @@ internal fun LibraryNavigation(
         }
     }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        val request = library.pending
+        val request = library.pending ?: return@rememberLauncherForActivityResult
         library.pending = null
-        if (granted) request?.let(::perform) else dialog = NetworkDialog.Denied
+        if (granted) perform(request) else dialog = NetworkDialog.Denied
     }
     fun network(action: NetworkAction) {
+        if (library.pending != null) return
         if (Build.VERSION.SDK_INT >= 37 &&
             context.checkSelfPermission(Manifest.permission.ACCESS_LOCAL_NETWORK) != PackageManager.PERMISSION_GRANTED) {
             library.pending = action
@@ -97,17 +100,21 @@ internal fun LibraryNavigation(
         }
         onNetwork || page != null -> {
             val back = {
-                if (page != null) library.back()
-                closeNetwork()
+                library.back()
+                onNetwork = false
             }
             BackHandler(onBack = back)
-            NetworkHub(page, library.busy, library.error, back,
+            NetworkHub(page, library.busy || library.pending != null, library.error, back,
                 addFolder = { network(NetworkAction.OpenSmb) },
                 discover = { network(NetworkAction.Browse()) },
                 manual = { dialog = NetworkDialog.Server },
                 enter = { server, index -> library.enter(server, index) })
         }
-        else -> home { dialog = NetworkDialog.Stream }
+        // Only a fresh Home → Network action starts discovery. Back and rotation reuse the results.
+        else -> home({
+            onNetwork = true
+            network(NetworkAction.Browse())
+        }, { dialog = NetworkDialog.Stream })
     }
 
     when (dialog) {
@@ -174,28 +181,28 @@ private fun NetworkHub(
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text("Shared folders", style = Typography.titleMedium)
                         MediaRow("Add folder", Glyph.Folder, addFolder,
-                            detail = "SMB share on a NAS or PC", enabled = !busy)
+                            detail = "SMB share on a NAS or PC")
                         Spacer(Modifier.height(4.dp))
                         Text("Media servers", style = Typography.titleMedium)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(discover, Modifier.weight(1f).focusRequester(search).focusRing(),
                                 enabled = !busy, contentPadding = PaddingValues(horizontal = 10.dp)) {
-                                Text(if (page == null) "Search for servers" else "Search again")
+                                Text(if (busy) "Scanning…" else "Rescan")
                             }
                             OutlinedButton(manual, Modifier.weight(1f).focusRing(),
-                                enabled = !busy, contentPadding = PaddingValues(horizontal = 10.dp)) {
+                                contentPadding = PaddingValues(horizontal = 10.dp)) {
                                 Text("Add server")
                             }
                         }
                         when {
                             busy -> {
                                 LinearProgressIndicator(Modifier.fillMaxWidth())
-                                Text("Looking for media servers…", color = Mist, style = Typography.bodyMedium)
+                                Text("Looking for DLNA servers…", color = Mist, style = Typography.bodyMedium)
                             }
                             error != null -> NetworkStatus(error, isError = true)
                             page != null && servers.isEmpty() -> NetworkStatus(
                                 "No media servers found. Enable DLNA on your PC or NAS and connect to the same network.")
-                            page == null -> Text("Search for DLNA servers on this network or enter one manually.",
+                            page == null -> Text("Allow local network access to find DLNA servers.",
                                 color = Mist, style = Typography.bodyMedium)
                         }
                     }

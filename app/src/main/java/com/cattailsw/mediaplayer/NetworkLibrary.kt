@@ -30,7 +30,7 @@ internal sealed interface NetworkAction {
 
 class NetworkLibrary(app: Application) : AndroidViewModel(app) {
     // Keep only data, never an Activity closure, across a permission-dialog rotation.
-    internal var pending: NetworkAction? = null
+    internal var pending by mutableStateOf<NetworkAction?>(null)
     private val client = DlnaClient(DIGraph.okHttpClient)
     private val trail = mutableListOf<Directory>()
     private var work: Job? = null
@@ -61,22 +61,25 @@ class NetworkLibrary(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // Tests supply a per-library discovery function so opening Network never probes the real LAN.
+    internal var discoverServers: suspend () -> List<DlnaServer> = {
+        val wifi = getApplication<Application>().getSystemService(WifiManager::class.java)
+        val lock = wifi?.createMulticastLock("CMediaPlayer:discovery")
+        try {
+            lock?.acquire()
+            client.discover()
+        } finally {
+            if (lock?.isHeld == true) lock.release()
+        }
+    }
+
     fun search(location: String? = null) {
+        // Guard repeated taps even before Compose has redrawn the disabled button.
+        if (location == null && busy) return
         trail.clear()
         val root = Directory("Media servers")
         load(root, if (location != null) "DLNA description" else "DLNA discovery") {
-            val servers = if (location != null) listOf(client.describe(location)) else {
-                // The Wi-Fi multicast filter is opened only for an explicit discovery request.
-                val wifi = getApplication<Application>().getSystemService(WifiManager::class.java)
-                val lock = wifi?.createMulticastLock("CMediaPlayer:discovery")
-                try {
-                    lock?.acquire()
-                    client.discover()
-                } finally {
-                    if (lock?.isHeld == true) lock.release()
-                }
-            }
-            root.copy(servers = servers)
+            root.copy(servers = if (location != null) listOf(client.describe(location)) else discoverServers())
         }
     }
 
@@ -99,6 +102,7 @@ class NetworkLibrary(app: Application) : AndroidViewModel(app) {
     fun select(index: Int) { page = page?.copy(selected = index) }
 
     fun back() {
+        pending = null
         work?.cancel()
         busy = false
         error = null

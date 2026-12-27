@@ -4,6 +4,7 @@ import android.content.res.Configuration
 import android.view.KeyEvent
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Rule
@@ -15,6 +16,13 @@ class SmbFormTest {
     @get:Rule val ui = createAndroidComposeRule<MainActivity>()
 
     @Test fun manualLoginValidationGuestAndBack() {
+        var scans = 0
+        ui.runOnIdle {
+            ViewModelProvider(ui.activity)[NetworkLibrary::class.java].discoverServers = {
+                scans++
+                emptyList()
+            }
+        }
         val tv = ui.activity.resources.configuration.uiMode and Configuration.UI_MODE_TYPE_MASK ==
             Configuration.UI_MODE_TYPE_TELEVISION
         if (tv) {
@@ -23,7 +31,7 @@ class SmbFormTest {
             ui.onNodeWithText("Network").assertIsFocused()
             keys.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
             ui.waitForIdle()
-            ui.onNodeWithText("Search for servers").assertIsFocused()
+            ui.onNodeWithText("Rescan").assertIsFocused()
             keys.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP)
             ui.waitForIdle()
             ui.onNodeWithText("Add folder").assertIsFocused()
@@ -49,6 +57,7 @@ class SmbFormTest {
         ui.runOnIdle { ui.activity.onBackPressedDispatcher.onBackPressed() }
         ui.onNodeWithText("Network").assertIsDisplayed()
         ui.onNodeWithText("Add folder").assertIsDisplayed()
+        ui.runOnIdle { check(scans == 1) { "Returning from SMB restarted discovery" } }
         ui.runOnIdle { ui.activity.onBackPressedDispatcher.onBackPressed() }
         ui.onNodeWithText("CMediaPlayer").assertIsDisplayed()
     }

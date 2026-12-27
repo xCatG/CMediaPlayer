@@ -116,9 +116,10 @@ class SmbFixtureTest {
                 key(KeyEvent.KEYCODE_DPAD_CENTER)
             } else row.performClick()
         }
+        ui.runOnIdle { ViewModelProvider(ui.activity)[NetworkLibrary::class.java].discoverServers = { emptyList() } }
         open("Network")
         if (tv) {
-            ui.onNodeWithText("Search for servers").assertIsFocused()
+            ui.onNodeWithText("Rescan").assertIsFocused()
             key(KeyEvent.KEYCODE_DPAD_UP)
         }
         open("Add folder")
